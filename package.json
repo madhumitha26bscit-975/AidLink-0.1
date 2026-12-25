@@ -1,0 +1,16 @@
+{
+  "name": "aidlink",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AidLink — Legal Awareness & Legal Aid Platform (React + Express + SQLite)",
+  "scripts": {
+    "install:all": "npm.cmd --prefix backend install && npm.cmd --prefix frontend install",
+    "dev": "node scripts/dev.js",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "seed": "npm --prefix backend run seed",
+    "start": "npm --prefix backend start",
+    "test": "npm --prefix backend test"
+  }
+}

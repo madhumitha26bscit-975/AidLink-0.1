@@ -1,0 +1,265 @@
+import { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  BookOpen,
+  Briefcase,
+  Building2,
+  CheckCircle2,
+  FileText,
+  Home,
+  PhoneCall,
+  Scale,
+  ShieldCheck,
+  ShoppingBag,
+  Smartphone,
+  Users,
+} from 'lucide-react';
+import { apiRequest } from '../api.js';
+import TriageAssistant from '../components/TriageAssistant.jsx';
+
+const TOPIC_TILES = [
+  { category: 'Housing & Tenancy', icon: Home, desc: 'Security deposits, eviction notice & rent receipts' },
+  { category: 'Workplace & Wages', icon: Briefcase, desc: 'Unpaid salary, termination & POSH safeguards' },
+  { category: 'Family & Domestic Safety', icon: ShieldCheck, desc: 'Protection orders, residence & emergency aid' },
+  { category: 'Consumer Rights', icon: ShoppingBag, desc: 'Defective goods, warranties & refund claims' },
+  { category: 'Cyber & Online Fraud', icon: Smartphone, desc: 'UPI scams, phishing & 1930 golden-hour steps' },
+  { category: 'Arrest, Police & Bail', icon: Scale, desc: 'Article 22 safeguards, arrest memo & free counsel' },
+];
+
+export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
+  const [stats, setStats] = useState(null);
+  const [featuredGuides, setFeaturedGuides] = useState([]);
+  const [helplines, setHelplines] = useState([]);
+
+  useEffect(() => {
+    Promise.all([
+      apiRequest('/api/directory/stats').catch(() => null),
+      apiRequest('/api/guides?featured=1').catch(() => ({ guides: [] })),
+      apiRequest('/api/guides/helplines').catch(() => ({ helplines: [] })),
+    ]).then(([s, g, h]) => {
+      if (s) setStats(s);
+      setFeaturedGuides((g?.guides || []).slice(0, 4));
+      setHelplines((h?.helplines || []).slice(0, 4));
+    });
+  }, []);
+
+  return (
+    <>
+      <section className="hero">
+        <div className="container hero__grid">
+          <div>
+            <span className="eyebrow">
+              <Scale size={14} aria-hidden="true" />
+              Free Public Justice Platform
+            </span>
+            <h1 className="hero__title">
+              Know your rights. Reach free legal help faster.
+            </h1>
+            <p className="hero__subtitle">
+              AidLink turns complex Indian laws into clear action steps, checks your free legal aid eligibility under NALSA rules, builds formal notices, and connects you with verified clinics and pro-bono advocates.
+            </p>
+            <div className="hero__cta">
+              <button type="button" className="btn btn-primary btn-lg" onClick={() => onNavigate('request')}>
+                Request Free Legal Aid
+                <ArrowRight size={18} aria-hidden="true" />
+              </button>
+              <button type="button" className="btn btn-secondary btn-lg" onClick={() => onNavigate('eligibility')}>
+                Check Eligibility
+              </button>
+            </div>
+            <div className="trust-note">
+              <span><CheckCircle2 size={15} color="var(--success)" aria-hidden="true" /> Plain-language guides</span>
+              <span><CheckCircle2 size={15} color="var(--success)" aria-hidden="true" /> Confidential intake</span>
+              <span><CheckCircle2 size={15} color="var(--success)" aria-hidden="true" /> Free notice templates</span>
+            </div>
+
+            {stats && (
+              <div className="stats-strip" aria-label="AidLink platform overview">
+                <div className="stat-card">
+                  <div className="stat-card__value">{stats.guides}</div>
+                  <div className="stat-card__label">Rights Guides</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-card__value">{stats.clinics}</div>
+                  <div className="stat-card__label">Legal Aid Clinics</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-card__value">{stats.lawyers}</div>
+                  <div className="stat-card__label">Pro-Bono Lawyers</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-card__value">{stats.workshops}</div>
+                  <div className="stat-card__label">Awareness Camps</div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <TriageAssistant onOpenGuide={onOpenGuide} onRequestAid={onRequestAid} />
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="container">
+          <div className="section__header">
+            <div>
+              <h2 className="section__title">Browse by Legal Issue</h2>
+              <p className="section__lead">
+                Jump straight to plain-language protections, required documents, and step-by-step remedies.
+              </p>
+            </div>
+            <button type="button" className="btn btn-secondary" onClick={() => onNavigate('rights')}>
+              All Rights Guides
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid grid-3">
+            {TOPIC_TILES.map(({ category, icon: Icon, desc }) => (
+              <button
+                key={category}
+                type="button"
+                className="topic-tile"
+                onClick={() => onNavigate('rights', { category })}
+              >
+                <span className="topic-tile__icon" aria-hidden="true">
+                  <Icon size={20} />
+                </span>
+                <div>
+                  <div className="topic-tile__title">{category}</div>
+                  <div className="topic-tile__meta">{desc}</div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="section section--alt">
+        <div className="container">
+          <div className="section__header">
+            <div>
+              <h2 className="section__title">Featured Legal Awareness Guides</h2>
+              <p className="section__lead">
+                Curated summaries referencing key statutes, evidence checklists, and official helplines.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-2">
+            {featuredGuides.map((g) => (
+              <article key={g.id} className="card card--interactive">
+                <div className="card__top">
+                  <span className="badge badge-brass">{g.category}</span>
+                  <span className="badge badge-navy">
+                    <BookOpen size={12} aria-hidden="true" />
+                    {g.read_minutes} min
+                  </span>
+                </div>
+                <h3 className="card__title">{g.title}</h3>
+                <p className="card__body">{g.summary}</p>
+                <div className="card__footer">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenGuide(g.slug)}>
+                    Read Guide
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => onRequestAid(g.category, `Help regarding: ${g.title}`)}
+                  >
+                    Request Aid <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="container">
+          <div className="section__header">
+            <div>
+              <h2 className="section__title">How AidLink Supports You</h2>
+              <p className="section__lead">
+                From first awareness question to structured legal aid coordination — all free for citizens.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-3">
+            <div className="card">
+              <div className="topic-tile__icon" aria-hidden="true"><FileText size={20} /></div>
+              <h3 className="card__title">Document Notice Builder</h3>
+              <p className="card__body">
+                Generate formatted RTI requests, security deposit notices, unpaid salary demands, and POSH complaints in seconds.
+              </p>
+              <div className="card__footer">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('templates')}>
+                  Open Templates
+                </button>
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="topic-tile__icon" aria-hidden="true"><Building2 size={20} /></div>
+              <h3 className="card__title">Clinics &amp; Pro-Bono Counsel</h3>
+              <p className="card__body">
+                Filter District Legal Services Authorities, university clinics, NGOs, and verified pro-bono advocates by city and language.
+              </p>
+              <div className="card__footer">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('directory')}>
+                  Browse Directory
+                </button>
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="topic-tile__icon" aria-hidden="true"><Users size={20} /></div>
+              <h3 className="card__title">Trackable Aid Requests</h3>
+              <p className="card__body">
+                Submit a confidential intake, receive a tracking code, attach evidence safely, and message assigned counsel directly.
+              </p>
+              <div className="card__footer">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('cases')}>
+                  Track a Case
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {helplines.length > 0 && (
+        <section className="section section--alt">
+          <div className="container">
+            <div className="section__header">
+              <div>
+                <h2 className="section__title">National Toll-Free Helplines</h2>
+                <p className="section__lead">Key public support numbers available across India.</p>
+              </div>
+            </div>
+            <div className="grid grid-4">
+              {helplines.map((h) => (
+                <div key={h.id} className="card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <span className="badge badge-danger">
+                      <PhoneCall size={11} aria-hidden="true" />
+                      {h.number}
+                    </span>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>{h.availability}</span>
+                  </div>
+                  <h3 className="card__title" style={{ fontSize: '1rem' }}>{h.name}</h3>
+                  <p className="card__body" style={{ fontSize: '0.84rem' }}>{h.description}</p>
+                  <div className="card__footer">
+                    <a href={`tel:${h.number}`} className="btn btn-secondary btn-sm">Call {h.number}</a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}

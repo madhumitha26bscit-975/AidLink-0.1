@@ -1,0 +1,336 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { createApp } from '../src/app.js';
+import { openDatabase } from '../src/db.js';
+import { seedDatabase } from '../src/seed.js';
+
+let server;
+let baseUrl;
+let db;
+let tmpDir;
+let citizenToken;
+let lawyerToken;
+let adminToken;
+let createdRequestId;
+let createdRefCode;
+
+async function api(route, opts = {}) {
+  const res = await fetch(`${baseUrl}${route}`, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(opts.headers || {}),
+    },
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = { raw: text };
+  }
+  return { status: res.status, body: json };
+}
+
+before(async () => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidlink-test-'));
+  const uploadDir = path.join(tmpDir, 'uploads');
+  fs.mkdirSync(uploadDir, { recursive: true });
+  db = openDatabase(':memory:');
+  seedDatabase(db);
+
+  const testConfig = {
+    port: 0,
+    nodeEnv: 'test',
+    jwtSecret: 'test-secret-key-for-aidlink-api-tests-12345',
+    tokenTtlSeconds: 3600,
+    allowedOrigins: ['http://localhost:5173'],
+    frontendDistDir: path.join(tmpDir, 'no-dist'),
+    uploadDir,
+    maxUploadBytes: 1024 * 1024,
+  };
+
+  const app = createApp(db, testConfig);
+  await new Promise((resolve) => {
+    server = app.listen(0, () => {
+      const addr = server.address();
+      baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+});
+
+after(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  if (db) db.close();
+  if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+describe('AidLink Full-Stack API & SQLite Integration', () => {
+  it('reports healthy server and connected SQLite DB', async () => {
+    const res = await api('/api/health');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'ok');
+    assert.equal(res.body.database, 'connected');
+  });
+
+  it('registers a new citizen and rejects duplicate email', async () => {
+    const reg = await api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Test Citizen',
+        email: 'newcitizen@example.org',
+        password: 'StrongPassword@1',
+        city: 'Kochi',
+        state: 'Kerala',
+      }),
+    });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.user.role, 'citizen');
+    assert.ok(reg.body.token);
+
+    const dup = await api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Dup Citizen',
+        email: 'newcitizen@example.org',
+        password: 'StrongPassword@1',
+      }),
+    });
+    assert.equal(dup.status, 409);
+  });
+
+  it('logs in seeded citizen, lawyer, and admin accounts', async () => {
+    const c = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'ananya@aidlink.org', password: 'Citizen@123' }),
+    });
+    assert.equal(c.status, 200);
+    citizenToken = c.body.token;
+
+    const l = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'adv.meera@aidlink.org', password: 'Lawyer@123' }),
+    });
+    assert.equal(l.status, 200);
+    lawyerToken = l.body.token;
+
+    const a = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'coordinator@aidlink.org', password: 'Admin@123' }),
+    });
+    assert.equal(a.status, 200);
+    adminToken = a.body.token;
+  });
+
+  it('searches rights guides and toggles bookmarks in SQLite', async () => {
+    const list = await api('/api/guides?q=deposit', {
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(list.status, 200);
+    assert.ok(list.body.guides.length >= 1);
+    const guideId = list.body.guides[0].id;
+
+    const unbookmark = await api(`/api/guides/${guideId}/bookmark`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(unbookmark.status, 200);
+    assert.equal(unbookmark.body.bookmarked, false);
+
+    const rebookmark = await api(`/api/guides/${guideId}/bookmark`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(rebookmark.status, 201);
+    assert.equal(rebookmark.body.bookmarked, true);
+  });
+
+  it('returns curated helplines, clinics, lawyers, and live stats', async () => {
+    const [hl, clinics, lawyers, stats] = await Promise.all([
+      api('/api/guides/helplines'),
+      api('/api/directory/clinics?city=Bengaluru'),
+      api('/api/directory/lawyers?available=1'),
+      api('/api/directory/stats'),
+    ]);
+    assert.equal(hl.status, 200);
+    assert.ok(hl.body.helplines.some((h) => h.number === '15100'));
+    assert.equal(clinics.status, 200);
+    assert.equal(clinics.body.clinics.length, 1);
+    assert.equal(lawyers.status, 200);
+    assert.ok(lawyers.body.lawyers.length >= 4);
+    assert.equal(stats.status, 200);
+    assert.ok(stats.body.guides >= 8);
+  });
+
+  it('runs rule-based legal issue triage', async () => {
+    const triage = await api('/api/triage', {
+      method: 'POST',
+      body: JSON.stringify({ query: 'I was hit by a UPI fraud scam and money was stolen' }),
+    });
+    assert.equal(triage.status, 200);
+    assert.equal(triage.body.is_urgent, true);
+    assert.ok(triage.body.matched_guides.some((g) => g.category === 'Cyber & Online Fraud'));
+    assert.ok(triage.body.helplines.some((h) => h.number === '1930'));
+  });
+
+  it('evaluates eligibility check and saves to user history', async () => {
+    const res = await api('/api/eligibility/check', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${citizenToken}` },
+      body: JSON.stringify({
+        annual_income: 180000,
+        category_flags: ['woman_or_child'],
+        issue_category: 'Housing & Tenancy',
+      }),
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.is_eligible, true);
+    assert.ok(res.body.reasons.length >= 2);
+
+    const hist = await api('/api/eligibility/history', {
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(hist.status, 200);
+    assert.ok(hist.body.checks.length >= 1);
+  });
+
+  it('submits aid request, looks up anonymously, exchanges messages, and resolves via lawyer', async () => {
+    const created = await api('/api/requests', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${citizenToken}` },
+      body: JSON.stringify({
+        applicant_name: 'Ananya Sharma',
+        applicant_email: 'ananya@aidlink.org',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        category: 'Consumer Rights',
+        urgency: 'high',
+        language: 'English',
+        title: 'Defective water purifier refund refused',
+        description: 'Purchased a water purifier that stopped working after 5 days. Support closed my ticket twice without refund.',
+        eligibility_flag: 'eligible',
+      }),
+    });
+    assert.equal(created.status, 201);
+    createdRequestId = created.body.request.id;
+    createdRefCode = created.body.request.ref_code;
+    assert.match(createdRefCode, /^AID-\d{4}-/);
+
+    const lookup = await api(`/api/requests/lookup?ref=${encodeURIComponent(createdRefCode)}&email=ananya@aidlink.org`);
+    assert.equal(lookup.status, 200);
+    assert.equal(lookup.body.request.status, 'submitted');
+
+    // Lawyer accepts unassigned request
+    const accept = await api(`/api/requests/${createdRequestId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${lawyerToken}` },
+      body: JSON.stringify({ accept: true }),
+    });
+    assert.equal(accept.status, 200);
+    assert.equal(accept.body.request.status, 'assigned');
+
+    // Citizen sends message
+    const msg = await api(`/api/requests/${createdRequestId}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${citizenToken}` },
+      body: JSON.stringify({ body: 'Attaching my invoice reference INV-9921 soon.' }),
+    });
+    assert.equal(msg.status, 201);
+
+    // Lawyer marks resolved
+    const resolve = await api(`/api/requests/${createdRequestId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${lawyerToken}` },
+      body: JSON.stringify({ status: 'resolved', resolution_note: 'Notice issued and refund processed.' }),
+    });
+    assert.equal(resolve.status, 200);
+    assert.equal(resolve.body.request.status, 'resolved');
+  });
+
+  it('renders a document template with submitted values', async () => {
+    const list = await api('/api/templates');
+    assert.equal(list.status, 200);
+    assert.ok(list.body.templates.length >= 5);
+
+    const rendered = await api('/api/templates/landlord-deposit-notice/render', {
+      method: 'POST',
+      body: JSON.stringify({
+        values: {
+          date: '25 December 2026',
+          tenant_name: 'Ananya Sharma',
+          tenant_address: 'Bengaluru',
+          landlord_name: 'Mr. Rao',
+          property_address: 'Indiranagar Flat 2A',
+          vacate_date: '30 Nov 2026',
+          deposit_amount: '55,000',
+          upi_bank: 'ananya@upi',
+        },
+      }),
+    });
+    assert.equal(rendered.status, 200);
+    assert.ok(rendered.body.rendered.includes('₹55,000'));
+    assert.ok(rendered.body.rendered.includes('Indiranagar Flat 2A'));
+  });
+
+  it('registers for a workshop and prevents duplicate RSVP', async () => {
+    const wsList = await api('/api/workshops');
+    assert.equal(wsList.status, 200);
+    const firstId = wsList.body.workshops[0].id;
+    const beforeSeats = wsList.body.workshops[0].seats_left;
+
+    const rsvp = await api(`/api/workshops/${firstId}/register`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${citizenToken}` },
+      body: JSON.stringify({}),
+    });
+    assert.equal(rsvp.status, 201);
+    assert.equal(rsvp.body.workshop.seats_left, beforeSeats - 1);
+
+    const dup = await api(`/api/workshops/${firstId}/register`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${citizenToken}` },
+      body: JSON.stringify({}),
+    });
+    assert.equal(dup.status, 409);
+  });
+
+  it('protects admin routes from non-admins and allows admin guide creation/deletion', async () => {
+    const forbidden = await api('/api/admin/overview', {
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(forbidden.status, 403);
+
+    const overview = await api('/api/admin/overview', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(overview.status, 200);
+    assert.ok(overview.body.totals.requests >= 5);
+
+    const createdGuide = await api('/api/admin/guides', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        title: 'Temporary Test Legal Guide',
+        category: 'Consumer Rights',
+        summary: 'A concise legal guide created during automated integration testing.',
+        key_rights: ['Right to transparent pricing'],
+        action_steps: ['Save invoice'],
+        laws: ['Consumer Protection Act, 2019'],
+        helplines: ['1915'],
+      }),
+    });
+    assert.equal(createdGuide.status, 201);
+
+    const del = await api(`/api/admin/guides/${createdGuide.body.guide.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(del.status, 200);
+  });
+});

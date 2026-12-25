@@ -1,0 +1,237 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function openDatabase(dbPath) {
+  if (dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  }
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA foreign_keys = ON;');
+  if (dbPath !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+  }
+  initSchema(db);
+  return db;
+}
+
+export function initSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password_hash TEXT NOT NULL,
+      password_salt TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'citizen' CHECK (role IN ('citizen', 'lawyer', 'admin')),
+      phone TEXT DEFAULT '',
+      city TEXT DEFAULT '',
+      state TEXT DEFAULT '',
+      preferred_language TEXT DEFAULT 'English',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS rights_guides (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      key_rights_json TEXT NOT NULL DEFAULT '[]',
+      action_steps_json TEXT NOT NULL DEFAULT '[]',
+      documents_json TEXT NOT NULL DEFAULT '[]',
+      laws_json TEXT NOT NULL DEFAULT '[]',
+      helplines_json TEXT NOT NULL DEFAULT '[]',
+      keywords TEXT NOT NULL DEFAULT '',
+      read_minutes INTEGER NOT NULL DEFAULT 5,
+      is_featured INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS bookmarks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      guide_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(user_id, guide_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (guide_id) REFERENCES rights_guides(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS legal_clinics (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      city TEXT NOT NULL,
+      state TEXT NOT NULL,
+      address TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      email TEXT DEFAULT '',
+      hours TEXT NOT NULL,
+      services_json TEXT NOT NULL DEFAULT '[]',
+      languages_json TEXT NOT NULL DEFAULT '[]',
+      verified INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS lawyers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      name TEXT NOT NULL,
+      bar_id TEXT NOT NULL,
+      specialty TEXT NOT NULL,
+      city TEXT NOT NULL,
+      state TEXT NOT NULL,
+      experience_years INTEGER NOT NULL DEFAULT 1,
+      languages_json TEXT NOT NULL DEFAULT '[]',
+      bio TEXT NOT NULL,
+      pro_bono_available INTEGER NOT NULL DEFAULT 1,
+      cases_helped INTEGER NOT NULL DEFAULT 0,
+      verified INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS aid_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ref_code TEXT NOT NULL UNIQUE,
+      user_id INTEGER,
+      applicant_name TEXT NOT NULL,
+      applicant_email TEXT NOT NULL,
+      applicant_phone TEXT DEFAULT '',
+      city TEXT NOT NULL,
+      state TEXT NOT NULL,
+      category TEXT NOT NULL,
+      urgency TEXT NOT NULL DEFAULT 'normal' CHECK (urgency IN ('urgent', 'high', 'normal')),
+      language TEXT NOT NULL DEFAULT 'English',
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      eligibility_flag TEXT NOT NULL DEFAULT 'not_checked',
+      assigned_lawyer_id INTEGER,
+      preferred_clinic_id INTEGER,
+      status TEXT NOT NULL DEFAULT 'submitted' CHECK (
+        status IN ('submitted', 'under_review', 'assigned', 'in_progress', 'resolved', 'closed')
+      ),
+      resolution_note TEXT DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (assigned_lawyer_id) REFERENCES lawyers(id) ON DELETE SET NULL,
+      FOREIGN KEY (preferred_clinic_id) REFERENCES legal_clinics(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS case_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      request_id INTEGER NOT NULL,
+      sender_id INTEGER,
+      sender_name TEXT NOT NULL,
+      sender_role TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (request_id) REFERENCES aid_requests(id) ON DELETE CASCADE,
+      FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS case_attachments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      request_id INTEGER NOT NULL,
+      original_name TEXT NOT NULL,
+      stored_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      uploaded_by_id INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (request_id) REFERENCES aid_requests(id) ON DELETE CASCADE,
+      FOREIGN KEY (uploaded_by_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS eligibility_checks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      annual_income INTEGER NOT NULL,
+      category_flags_json TEXT NOT NULL DEFAULT '[]',
+      issue_category TEXT NOT NULL,
+      is_eligible INTEGER NOT NULL,
+      reasons_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS document_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL,
+      description TEXT NOT NULL,
+      fields_json TEXT NOT NULL DEFAULT '[]',
+      body_template TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS workshops (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL,
+      mode TEXT NOT NULL CHECK (mode IN ('Online', 'In-Person', 'Hybrid')),
+      venue TEXT NOT NULL,
+      city TEXT NOT NULL,
+      event_date TEXT NOT NULL,
+      event_time TEXT NOT NULL,
+      host TEXT NOT NULL,
+      capacity INTEGER NOT NULL DEFAULT 50,
+      registered_count INTEGER NOT NULL DEFAULT 0,
+      description TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS workshop_registrations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      workshop_id INTEGER NOT NULL,
+      user_id INTEGER,
+      attendee_name TEXT NOT NULL,
+      attendee_email TEXT NOT NULL COLLATE NOCASE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(workshop_id, attendee_email),
+      FOREIGN KEY (workshop_id) REFERENCES workshops(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS helplines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      number TEXT NOT NULL UNIQUE,
+      category TEXT NOT NULL,
+      availability TEXT NOT NULL,
+      region TEXT NOT NULL,
+      description TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_guides_category ON rights_guides(category);
+    CREATE INDEX IF NOT EXISTS idx_requests_user ON aid_requests(user_id);
+    CREATE INDEX IF NOT EXISTS idx_requests_status ON aid_requests(status);
+    CREATE INDEX IF NOT EXISTS idx_messages_request ON case_messages(request_id);
+    CREATE INDEX IF NOT EXISTS idx_lawyers_specialty ON lawyers(specialty);
+    CREATE INDEX IF NOT EXISTS idx_clinics_city ON legal_clinics(city);
+  `);
+}
+
+export function safeJsonParse(raw, fallback = []) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+export function runTransaction(db, fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
