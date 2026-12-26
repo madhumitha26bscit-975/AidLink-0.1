@@ -2464,6 +2464,20 @@ tr:last-child td {
   padding: 9px 11px;
 }
 
+.dir-search-panel {
+  position: relative;
+  margin-top: 20px;
+  background: #ffffff;
+  border: 1px solid var(--blue-200);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  box-shadow: 0 12px 30px rgba(29, 78, 216, 0.08);
+}
+
 @media print {
   .emergency-bar,
   .navbar,

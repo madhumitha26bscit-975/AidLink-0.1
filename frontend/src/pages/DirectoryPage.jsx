@@ -15,6 +15,7 @@ import {
   Search,
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
+import { useAuth } from '../context/AuthContext.jsx';
 
 const ORG_META = {
   legal_aid_center: { label: 'Legal Aid Center', badge: 'badge-navy' },
@@ -22,57 +23,66 @@ const ORG_META = {
   legal_service_org: { label: 'Legal Service Org', badge: 'badge-info' },
 };
 
-export default function DirectoryPage({ onRequestAid }) {
+export default function DirectoryPage({ initialFilters, onRequestAid }) {
+  const { user } = useAuth();
   const [section, setSection] = useState('all'); // 'all' | 'legal_aid_center' | 'ngo' | 'legal_service_org' | 'lawyers'
-  const [clinics, setClinics] = useState([]);
+  const [organizations, setOrganizations] = useState([]);
   const [counts, setCounts] = useState({ all: 0, legal_aid_center: 0, ngo: 0, legal_service_org: 0 });
   const [lawyers, setLawyers] = useState([]);
-  const [cities, setCities] = useState([]);
-  const [specialties, setSpecialties] = useState([]);
+  const [locations, setLocations] = useState([]);
+  const [categories, setCategories] = useState([]);
 
-  const [q, setQ] = useState('');
-  const [city, setCity] = useState('All');
-  const [specialty, setSpecialty] = useState('All');
+  const [q, setQ] = useState(initialFilters?.q || '');
+  const [location, setLocation] = useState(initialFilters?.location || '');
+  const [category, setCategory] = useState(initialFilters?.category || 'All');
   const [language, setLanguage] = useState('All');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (initialFilters) {
+      if (initialFilters.location !== undefined) setLocation(initialFilters.location);
+      if (initialFilters.category !== undefined) setCategory(initialFilters.category || 'All');
+      if (initialFilters.q !== undefined) setQ(initialFilters.q);
+    }
+  }, [initialFilters]);
+
+  useEffect(() => {
+    let active = true;
     setLoading(true);
     const params = new URLSearchParams();
     if (q.trim()) params.set('q', q.trim());
-    if (city !== 'All') params.set('city', city);
+    if (location.trim()) params.set('location', location.trim());
+    if (category && category !== 'All') params.set('category', category);
     if (language !== 'All') params.set('language', language);
-
-    const clinicParams = new URLSearchParams(params);
     if (['legal_aid_center', 'ngo', 'legal_service_org'].includes(section)) {
-      clinicParams.set('org_category', section);
+      params.set('org_category', section);
     }
 
-    const lawyerParams = new URLSearchParams(params);
-    if (specialty !== 'All') lawyerParams.set('specialty', specialty);
-
-    Promise.all([
-      apiRequest(`/api/directory/clinics?${clinicParams.toString()}`),
-      apiRequest(`/api/directory/lawyers?${lawyerParams.toString()}`),
-    ])
-      .then(([cData, lData]) => {
-        setClinics(cData.clinics || []);
-        if (cData.category_counts) setCounts(cData.category_counts);
-        setLawyers(lData.lawyers || []);
-        const allCities = [...new Set([...(cData.cities || []), ...(lData.cities || [])])].sort();
-        setCities(allCities);
-        setSpecialties(lData.specialties || []);
+    apiRequest(`/api/directory/search?${params.toString()}`)
+      .then((data) => {
+        if (!active) return;
+        setOrganizations(data.organizations || []);
+        setLawyers(data.lawyers || []);
+        if (data.category_counts) setCounts(data.category_counts);
+        setLocations(data.available_locations || []);
+        setCategories(data.service_categories || []);
       })
-      .finally(() => setLoading(false));
-  }, [section, q, city, specialty, language]);
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [section, q, location, category, language]);
 
   const isLawyersView = section === 'lawyers';
-  const hasFilters = q || city !== 'All' || language !== 'All' || (isLawyersView && specialty !== 'All');
+  const hasFilters = Boolean(q.trim() || location.trim() || category !== 'All' || language !== 'All');
 
   const resetFilters = () => {
     setQ('');
-    setCity('All');
-    setSpecialty('All');
+    setLocation('');
+    setCategory('All');
     setLanguage('All');
   };
 
@@ -84,85 +94,58 @@ export default function DirectoryPage({ onRequestAid }) {
             <Building2 size={14} aria-hidden="true" />
             Verified Legal Support Network
           </span>
-          <h1 className="page-hero__title">Legal Aid Directory</h1>
+          <h1 className="page-hero__title">Find Legal Aid Services</h1>
           <p className="page-hero__sub">
-            Connect with free <strong>Legal Aid Centers</strong>, rights-focused <strong>NGOs</strong>, statutory <strong>Legal Service Organisations</strong> (NALSA/SLSA/DLSA), and pro-bono advocates across India.
-          </p>
-          <p className="field-hint" style={{ marginTop: 6 }}>
-            Note: Directory entries are sample/reference records stored in AidLink’s SQLite database for demonstration. Public helpline 15100 is live pan-India.
+            Search <strong>Legal Aid Centers</strong>, rights-focused <strong>NGOs</strong>, statutory <strong>Legal Service Organisations</strong> (NALSA/SLSA/DLSA), and pro-bono advocates by <strong>location</strong> and <strong>service category</strong>.
           </p>
 
-          <div className="awareness-pillar-strip" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
-            <button type="button" className={`pillar-btn${section === 'all' ? ' is-active' : ''}`} onClick={() => setSection('all')}>
-              <Building2 size={18} aria-hidden="true" />
-              <span>
-                <strong>All Organisations</strong>
-                <small>{counts.all} listed bodies</small>
-              </span>
-            </button>
-            <button type="button" className={`pillar-btn${section === 'legal_aid_center' ? ' is-active' : ''}`} onClick={() => setSection('legal_aid_center')}>
-              <Scale size={18} aria-hidden="true" />
-              <span>
-                <strong>Legal Aid Centers</strong>
-                <small>{counts.legal_aid_center} clinics &amp; centers</small>
-              </span>
-            </button>
-            <button type="button" className={`pillar-btn${section === 'ngo' ? ' is-active' : ''}`} onClick={() => setSection('ngo')}>
-              <HeartHandshake size={18} aria-hidden="true" />
-              <span>
-                <strong>NGOs &amp; Trusts</strong>
-                <small>{counts.ngo} non-profit organisations</small>
-              </span>
-            </button>
-            <button type="button" className={`pillar-btn${section === 'legal_service_org' ? ' is-active' : ''}`} onClick={() => setSection('legal_service_org')}>
-              <Landmark size={18} aria-hidden="true" />
-              <span>
-                <strong>Legal Service Orgs</strong>
-                <small>{counts.legal_service_org} NALSA / SLSA / DLSA</small>
-              </span>
-            </button>
-            <button type="button" className={`pillar-btn${section === 'lawyers' ? ' is-active' : ''}`} onClick={() => setSection('lawyers')}>
-              <Award size={18} aria-hidden="true" />
-              <span>
-                <strong>Pro-Bono Advocates</strong>
-                <small>{lawyers.length} verified counsel</small>
-              </span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="container">
           <search>
-            <div className="filter-bar">
-              <div className="filter-field" style={{ flex: '2 1 240px' }}>
-                <label htmlFor="dir-search" className="field-label">Search directory</label>
+            <div className="dir-search-panel">
+              <div className="filter-field" style={{ flex: '1.3 1 220px' }}>
+                <label htmlFor="dir-location" className="field-label">
+                  <MapPin size={13} style={{ verticalAlign: '-2px', marginRight: 4, color: 'var(--blue-600)' }} aria-hidden="true" />
+                  Location (City or State)
+                </label>
+                <input
+                  id="dir-location"
+                  list="aidlink-locations"
+                  type="search"
+                  placeholder="e.g., Bengaluru, Mumbai, Kerala..."
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                />
+                <datalist id="aidlink-locations">
+                  {locations.map((loc) => (
+                    <option key={loc} value={loc} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="filter-field" style={{ flex: '1.3 1 230px' }}>
+                <label htmlFor="dir-category" className="field-label">
+                  <Scale size={13} style={{ verticalAlign: '-2px', marginRight: 4, color: 'var(--blue-600)' }} aria-hidden="true" />
+                  Service Category
+                </label>
+                <select id="dir-category" value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="All">All service categories</option>
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="filter-field" style={{ flex: '1.2 1 190px' }}>
+                <label htmlFor="dir-search" className="field-label">Keyword</label>
                 <input
                   id="dir-search"
                   type="search"
-                  placeholder="Name, service, NGO, DLSA, or city..."
+                  placeholder="NGO, DLSA, bail, RTI..."
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                 />
               </div>
-              <div className="filter-field">
-                <label htmlFor="dir-city" className="field-label">City</label>
-                <select id="dir-city" value={city} onChange={(e) => setCity(e.target.value)}>
-                  <option value="All">All cities</option>
-                  {cities.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-              {isLawyersView && (
-                <div className="filter-field">
-                  <label htmlFor="dir-spec" className="field-label">Specialty</label>
-                  <select id="dir-spec" value={specialty} onChange={(e) => setSpecialty(e.target.value)}>
-                    <option value="All">All specialties</option>
-                    {specialties.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </div>
-              )}
-              <div className="filter-field">
+
+              <div className="filter-field" style={{ flex: '0.9 1 150px' }}>
                 <label htmlFor="dir-lang" className="field-label">Language</label>
                 <select id="dir-lang" value={language} onChange={(e) => setLanguage(e.target.value)}>
                   <option value="All">Any language</option>
@@ -171,28 +154,106 @@ export default function DirectoryPage({ onRequestAid }) {
                   ))}
                 </select>
               </div>
-              {hasFilters && (
-                <button type="button" className="btn btn-ghost" onClick={resetFilters}>
-                  Reset
-                </button>
-              )}
+
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                {user?.city && location.toLowerCase() !== user.city.toLowerCase() && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ minHeight: 44 }}
+                    onClick={() => setLocation(user.city)}
+                  >
+                    <MapPin size={15} aria-hidden="true" />
+                    Near {user.city}
+                  </button>
+                )}
+                {hasFilters && (
+                  <button type="button" className="btn btn-ghost" style={{ minHeight: 44 }} onClick={resetFilters}>
+                    Reset
+                  </button>
+                )}
+              </div>
             </div>
           </search>
 
+          <div className="awareness-pillar-strip" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+            <button type="button" className={`pillar-btn${section === 'all' ? ' is-active' : ''}`} onClick={() => setSection('all')}>
+              <Building2 size={18} aria-hidden="true" />
+              <span>
+                <strong>All Organisations</strong>
+                <small>{counts.all} matched</small>
+              </span>
+            </button>
+            <button type="button" className={`pillar-btn${section === 'legal_aid_center' ? ' is-active' : ''}`} onClick={() => setSection('legal_aid_center')}>
+              <Scale size={18} aria-hidden="true" />
+              <span>
+                <strong>Legal Aid Centers</strong>
+                <small>{counts.legal_aid_center} matched</small>
+              </span>
+            </button>
+            <button type="button" className={`pillar-btn${section === 'ngo' ? ' is-active' : ''}`} onClick={() => setSection('ngo')}>
+              <HeartHandshake size={18} aria-hidden="true" />
+              <span>
+                <strong>NGOs &amp; Trusts</strong>
+                <small>{counts.ngo} matched</small>
+              </span>
+            </button>
+            <button type="button" className={`pillar-btn${section === 'legal_service_org' ? ' is-active' : ''}`} onClick={() => setSection('legal_service_org')}>
+              <Landmark size={18} aria-hidden="true" />
+              <span>
+                <strong>Legal Service Orgs</strong>
+                <small>{counts.legal_service_org} matched</small>
+              </span>
+            </button>
+            <button type="button" className={`pillar-btn${section === 'lawyers' ? ' is-active' : ''}`} onClick={() => setSection('lawyers')}>
+              <Award size={18} aria-hidden="true" />
+              <span>
+                <strong>Pro-Bono Advocates</strong>
+                <small>{lawyers.length} matched</small>
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="container">
+          {hasFilters && !loading && (
+            <div className="alert alert-info" style={{ marginBottom: 20, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+              <span>
+                Showing <strong>{organizations.length}</strong> organisation(s) and <strong>{lawyers.length}</strong> pro-bono advocate(s)
+                {location.trim() ? <> in <strong>“{location.trim()}”</strong></> : ''}
+                {category !== 'All' ? <> for <strong>{category}</strong></> : ''}.
+              </span>
+              <button type="button" className="auth-inline-link" onClick={resetFilters}>
+                Clear search
+              </button>
+            </div>
+          )}
+
           {loading ? (
-            <p className="field-hint">Loading legal aid directory...</p>
+            <p className="field-hint">Searching legal aid services...</p>
           ) : !isLawyersView ? (
-            clinics.length === 0 ? (
+            organizations.length === 0 ? (
               <div className="empty-state">
                 <Search size={28} aria-hidden="true" />
-                <p>No organisations matched your filters.</p>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
-                  Show all listings
-                </button>
+                <p>No legal aid organisations matched your location and category filter.</p>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
+                    Show all listings
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => onRequestAid(category !== 'All' ? category : 'Housing & Tenancy', 'Need legal aid referral')}
+                  >
+                    Submit Request for Auto-Matching
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="grid grid-2">
-                {clinics.map((c) => {
+                {organizations.map((c) => {
                   const meta = ORG_META[c.org_category] || ORG_META.legal_aid_center;
                   return (
                     <article key={c.id} className="card card--interactive">
@@ -250,7 +311,7 @@ export default function DirectoryPage({ onRequestAid }) {
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          onClick={() => onRequestAid('Housing & Tenancy', `Referral to ${c.name}`, 'not_checked', c.id)}
+                          onClick={() => onRequestAid(category !== 'All' ? category : 'Housing & Tenancy', `Referral to ${c.name}`, 'not_checked', c.id)}
                         >
                           Request Referral Here
                         </button>
@@ -263,7 +324,7 @@ export default function DirectoryPage({ onRequestAid }) {
           ) : lawyers.length === 0 ? (
             <div className="empty-state">
               <Search size={28} aria-hidden="true" />
-              <p>No pro-bono advocates matched your filters.</p>
+              <p>No pro-bono advocates matched your location and category filter.</p>
               <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
                 Show all advocates
               </button>

@@ -8,8 +8,10 @@ import {
   CheckSquare,
   FileText,
   Home,
+  MapPin,
   PhoneCall,
   Scale,
+  Search,
   ShieldCheck,
   ShoppingBag,
   Smartphone,
@@ -27,20 +29,27 @@ const TOPIC_TILES = [
   { category: 'Arrest, Police & Bail', icon: Scale, desc: 'Article 22 safeguards, arrest memo & free counsel' },
 ];
 
-export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
+export default function HomePage({ onNavigate, onOpenGuide, onRequestAid, onSearchDirectory }) {
   const [stats, setStats] = useState(null);
   const [featuredGuides, setFeaturedGuides] = useState([]);
   const [helplines, setHelplines] = useState([]);
+  const [searchLoc, setSearchLoc] = useState('');
+  const [searchCat, setSearchCat] = useState('All');
+  const [locations, setLocations] = useState([]);
+  const [categories, setCategories] = useState([]);
 
   useEffect(() => {
     Promise.all([
       apiRequest('/api/directory/stats').catch(() => null),
       apiRequest('/api/guides?featured=1').catch(() => ({ guides: [] })),
       apiRequest('/api/guides/helplines').catch(() => ({ helplines: [] })),
-    ]).then(([s, g, h]) => {
+      apiRequest('/api/directory/search').catch(() => ({ available_locations: [], service_categories: [] })),
+    ]).then(([s, g, h, d]) => {
       if (s) setStats(s);
       setFeaturedGuides((g?.guides || []).slice(0, 4));
       setHelplines((h?.helplines || []).slice(0, 4));
+      setLocations(d?.available_locations || []);
+      setCategories(d?.service_categories || []);
     });
   }, []);
 
@@ -132,6 +141,54 @@ export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
               </span>
             </button>
           </div>
+
+          <search>
+            <form
+              className="dir-search-panel"
+              style={{ marginTop: 18 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                onSearchDirectory?.({ location: searchLoc.trim(), category: searchCat });
+              }}
+              aria-label="Find legal aid by location and service category"
+            >
+              <div className="filter-field" style={{ flex: '1.3 1 210px' }}>
+                <label htmlFor="home-aid-loc" className="field-label">
+                  <MapPin size={13} style={{ verticalAlign: '-2px', marginRight: 4, color: 'var(--blue-600)' }} aria-hidden="true" />
+                  Search by City or State
+                </label>
+                <input
+                  id="home-aid-loc"
+                  list="home-aid-locations"
+                  type="search"
+                  placeholder="Bengaluru, Mumbai, Delhi, Kerala..."
+                  value={searchLoc}
+                  onChange={(e) => setSearchLoc(e.target.value)}
+                />
+                <datalist id="home-aid-locations">
+                  {locations.map((loc) => (
+                    <option key={loc} value={loc} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="filter-field" style={{ flex: '1.3 1 220px' }}>
+                <label htmlFor="home-aid-cat" className="field-label">
+                  <Scale size={13} style={{ verticalAlign: '-2px', marginRight: 4, color: 'var(--blue-600)' }} aria-hidden="true" />
+                  Service Category
+                </label>
+                <select id="home-aid-cat" value={searchCat} onChange={(e) => setSearchCat(e.target.value)}>
+                  <option value="All">All legal aid services</option>
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
+              <button type="submit" className="btn btn-primary" style={{ minHeight: 44 }}>
+                <Search size={16} aria-hidden="true" />
+                Find Legal Aid
+              </button>
+            </form>
+          </search>
         </div>
       </section>
 

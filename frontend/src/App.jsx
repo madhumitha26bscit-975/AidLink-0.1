@@ -61,6 +61,7 @@ function AidLinkShell() {
     return params.get('resetToken') || '';
   });
   const [rightsCategory, setRightsCategory] = useState('All');
+  const [directoryFilters, setDirectoryFilters] = useState(null);
   const [requestPrefill, setRequestPrefill] = useState(null);
   const [activeGuide, setActiveGuide] = useState(null);
   const [guidesRefreshKey, setGuidesRefreshKey] = useState(0);
@@ -100,6 +101,12 @@ function AidLinkShell() {
   const handleRequestAid = useCallback((category, title = '', eligibility_flag = 'not_checked', preferred_clinic_id = null, preferred_lawyer_id = null) => {
     setRequestPrefill({ category, title, eligibility_flag, preferred_clinic_id, preferred_lawyer_id });
     setPage('request');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleSearchDirectory = useCallback((filters) => {
+    setDirectoryFilters(filters);
+    setPage('directory');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -218,6 +225,7 @@ function AidLinkShell() {
             onNavigate={navigate}
             onOpenGuide={handleOpenGuide}
             onRequestAid={handleRequestAid}
+            onSearchDirectory={handleSearchDirectory}
           />
         )}
         {page === 'rights' && (
@@ -233,7 +241,7 @@ function AidLinkShell() {
           <EligibilityPage onRequestAid={handleRequestAid} onNavigate={navigate} />
         )}
         {page === 'directory' && (
-          <DirectoryPage onRequestAid={handleRequestAid} />
+          <DirectoryPage initialFilters={directoryFilters} onRequestAid={handleRequestAid} />
         )}
         {page === 'request' && (
           <AidRequestPage
