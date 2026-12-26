@@ -2478,6 +2478,93 @@ tr:last-child td {
   box-shadow: 0 12px 30px rgba(29, 78, 216, 0.08);
 }
 
+/* ================================
+   Organisation Detail Modal
+   ================================ */
+.org-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 600px) {
+  .org-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.org-detail-box {
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 13px 15px;
+  display: grid;
+  gap: 5px;
+}
+
+.org-detail-box--wide {
+  grid-column: 1 / -1;
+}
+
+.org-detail-box__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.org-detail-box__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--blue-700);
+}
+
+.org-detail-box__value {
+  font-size: 0.94rem;
+  font-weight: 500;
+  color: var(--blue-950);
+}
+
+.org-detail-box__link {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--blue-700);
+  text-decoration: none;
+  word-break: break-word;
+}
+
+.org-detail-box__link:hover {
+  text-decoration: underline;
+}
+
+.org-services-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.org-services-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--blue-50);
+  border: 1px solid var(--blue-100);
+  border-radius: var(--radius-xs);
+  padding: 10px 12px;
+  font-size: 0.89rem;
+  font-weight: 600;
+  color: var(--blue-950);
+}
+
 @media print {
   .emergency-bar,
   .navbar,

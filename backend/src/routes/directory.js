@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { safeJsonParse } from '../db.js';
-import { LEGAL_CATEGORIES, cleanString } from '../validators.js';
+import { LEGAL_CATEGORIES, cleanString, parsePositiveInt } from '../validators.js';
 
 // Map high-level service categories to clinic service keywords
 const CATEGORY_KEYWORDS = {
@@ -174,6 +174,23 @@ export function createDirectoryRouter(db) {
 
     const cities = db.prepare('SELECT DISTINCT city FROM legal_clinics ORDER BY city ASC').all().map((r) => r.city);
     res.json({ clinics, cities, category_counts });
+  });
+
+  router.get('/clinics/:id', (req, res) => {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid organisation ID.' });
+
+    const row = db.prepare('SELECT * FROM legal_clinics WHERE id = ?').get(id);
+    if (!row) return res.status(404).json({ error: 'Organisation not found.' });
+
+    res.json({
+      organization: {
+        ...row,
+        services: safeJsonParse(row.services_json, []),
+        languages: safeJsonParse(row.languages_json, []),
+        verified: Boolean(row.verified),
+      },
+    });
   });
 
   router.get('/lawyers', (req, res) => {

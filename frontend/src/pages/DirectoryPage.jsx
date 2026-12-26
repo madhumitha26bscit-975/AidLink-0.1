@@ -15,6 +15,7 @@ import {
   Search,
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
+import OrganizationDetailDialog from '../components/OrganizationDetailDialog.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const ORG_META = {
@@ -23,9 +24,10 @@ const ORG_META = {
   legal_service_org: { label: 'Legal Service Org', badge: 'badge-info' },
 };
 
-export default function DirectoryPage({ initialFilters, onRequestAid }) {
+export default function DirectoryPage({ initialFilters, onRequestAid, notify }) {
   const { user } = useAuth();
   const [section, setSection] = useState('all'); // 'all' | 'legal_aid_center' | 'ngo' | 'legal_service_org' | 'lawyers'
+  const [selectedOrgId, setSelectedOrgId] = useState(null);
   const [organizations, setOrganizations] = useState([]);
   const [counts, setCounts] = useState({ all: 0, legal_aid_center: 0, ngo: 0, legal_service_org: 0 });
   const [lawyers, setLawyers] = useState([]);
@@ -305,15 +307,19 @@ export default function DirectoryPage({ initialFilters, onRequestAid }) {
                         <span><Globe size={13} aria-hidden="true" /> {c.languages?.join(', ')}</span>
                       </div>
                       <div className="card__footer">
-                        <a href={`tel:${c.phone}`} className="btn btn-secondary btn-sm">
-                          <Phone size={13} aria-hidden="true" /> Call Now
-                        </a>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setSelectedOrgId(c.id)}
+                        >
+                          View Full Details
+                        </button>
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
                           onClick={() => onRequestAid(category !== 'All' ? category : 'Housing & Tenancy', `Referral to ${c.name}`, 'not_checked', c.id)}
                         >
-                          Request Referral Here
+                          Request Referral
                         </button>
                       </div>
                     </article>
@@ -367,6 +373,15 @@ export default function DirectoryPage({ initialFilters, onRequestAid }) {
           )}
         </div>
       </section>
+
+      <OrganizationDetailDialog
+        organizationId={selectedOrgId}
+        onClose={() => setSelectedOrgId(null)}
+        notify={notify}
+        onRequestReferral={(org) =>
+          onRequestAid(category !== 'All' ? category : 'Housing & Tenancy', `Referral to ${org.name}`, 'not_checked', org.id)
+        }
+      />
     </>
   );
 }

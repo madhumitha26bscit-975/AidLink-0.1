@@ -23,6 +23,7 @@ import {
 import { apiRequest } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { StatusBadge, UrgencyBadge } from '../components/StatusBadge.jsx';
+import OrganizationDetailDialog from '../components/OrganizationDetailDialog.jsx';
 import RequestDetailDialog from '../components/RequestDetailDialog.jsx';
 
 function formatRelative(ts) {
@@ -46,6 +47,7 @@ export default function DashboardPage({
   const [loading, setLoading] = useState(true);
   const [updateTab, setUpdateTab] = useState('all');
   const [selectedCaseId, setSelectedCaseId] = useState(null);
+  const [selectedOrgId, setSelectedOrgId] = useState(null);
 
   const loadDashboard = useCallback(async () => {
     if (!user) {
@@ -496,7 +498,14 @@ export default function DashboardPage({
                     <span className="badge badge-info">{c.type}</span>
                     <strong style={{ color: 'var(--blue-950)', fontSize: '0.9rem' }}>{c.name}</strong>
                     <span className="field-hint">{c.city}, {c.state} · {c.hours}</span>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 2 }}>
+                      <button
+                        type="button"
+                        className="auth-inline-link"
+                        onClick={() => setSelectedOrgId(c.id)}
+                      >
+                        View Details
+                      </button>
                       <a href={`tel:${c.phone}`} className="auth-inline-link">{c.phone}</a>
                       <button
                         type="button"
@@ -565,6 +574,15 @@ export default function DashboardPage({
         onClose={() => setSelectedCaseId(null)}
         onUpdated={loadDashboard}
         notify={notify}
+      />
+
+      <OrganizationDetailDialog
+        organizationId={selectedOrgId}
+        onClose={() => setSelectedOrgId(null)}
+        notify={notify}
+        onRequestReferral={(org) =>
+          onRequestAid('Housing & Tenancy', `Referral to ${org.name}`, 'not_checked', org.id)
+        }
       />
     </>
   );

@@ -483,5 +483,13 @@ describe('AidLink Full-Stack API & SQLite Integration', () => {
     );
     assert.equal(stateRes.status, 200);
     assert.ok(stateRes.body.total >= 1);
+
+    // Fetch full organisation details by ID
+    const orgId = stateRes.body.organizations[0].id;
+    const detail = await api(`/api/directory/clinics/${orgId}`);
+    assert.equal(detail.status, 200);
+    assert.ok(detail.body.organization.address);
+    assert.ok(detail.body.organization.phone);
+    assert.ok(Array.isArray(detail.body.organization.services));
   });
 });

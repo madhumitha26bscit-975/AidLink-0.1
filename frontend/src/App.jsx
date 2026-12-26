@@ -241,7 +241,7 @@ function AidLinkShell() {
           <EligibilityPage onRequestAid={handleRequestAid} onNavigate={navigate} />
         )}
         {page === 'directory' && (
-          <DirectoryPage initialFilters={directoryFilters} onRequestAid={handleRequestAid} />
+          <DirectoryPage initialFilters={directoryFilters} onRequestAid={handleRequestAid} notify={notify} />
         )}
         {page === 'request' && (
           <AidRequestPage
