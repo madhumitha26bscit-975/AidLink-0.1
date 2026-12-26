@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import { makeAuthMiddleware } from './auth.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createDashboardRouter } from './routes/dashboard.js';
 import { createDirectoryRouter } from './routes/directory.js';
 import { createEligibilityRouter } from './routes/eligibility.js';
 import { createGuidesRouter } from './routes/guides.js';
@@ -54,6 +55,7 @@ export function createApp(db, config) {
 
   // Feature API routes
   app.use('/api/auth', createAuthRouter(db, config, authMw));
+  app.use('/api/dashboard', createDashboardRouter(db, authMw));
   app.use('/api/guides', createGuidesRouter(db, authMw));
   app.use('/api/directory', createDirectoryRouter(db));
   app.use('/api/requests', createRequestsRouter(db, config, authMw));

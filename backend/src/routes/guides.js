@@ -79,6 +79,41 @@ export function createGuidesRouter(db, authMw) {
     res.json({ helplines });
   });
 
+  router.get('/awareness', (req, res) => {
+    const q = cleanString(req.query.q, 120).toLowerCase();
+    const rows = db.prepare('SELECT * FROM awareness_topics ORDER BY id ASC').all();
+    const mapped = rows.map((r) => ({
+      id: r.id,
+      slug: r.slug,
+      group_type: r.group_type,
+      badge_label: r.badge_label,
+      title: r.title,
+      simple_summary: r.simple_summary,
+      everyday_example: r.everyday_example,
+      why_it_matters: r.why_it_matters,
+      key_points: safeJsonParse(r.key_points_json, []),
+    }));
+
+    const filtered = q
+      ? mapped.filter((t) =>
+          `${t.title} ${t.badge_label} ${t.simple_summary} ${t.everyday_example} ${t.why_it_matters} ${t.key_points.join(' ')}`
+            .toLowerCase()
+            .includes(q)
+        )
+      : mapped;
+
+    res.json({
+      fundamental_rights: filtered.filter((t) => t.group_type === 'fundamental_rights'),
+      citizens_rights: filtered.filter((t) => t.group_type === 'citizens_rights'),
+      essential_laws: filtered.filter((t) => t.group_type === 'essential_laws'),
+      totals: {
+        fundamental_rights: mapped.filter((t) => t.group_type === 'fundamental_rights').length,
+        citizens_rights: mapped.filter((t) => t.group_type === 'citizens_rights').length,
+        essential_laws: mapped.filter((t) => t.group_type === 'essential_laws').length,
+      },
+    });
+  });
+
   router.get('/:idOrSlug', authMw.optionalAuth, (req, res) => {
     const val = req.params.idOrSlug;
     const id = parsePositiveInt(val);

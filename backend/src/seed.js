@@ -3,7 +3,346 @@ import { config } from './config.js';
 import { openDatabase, runTransaction } from './db.js';
 import { hashPassword } from './auth.js';
 
+export function seedAnnouncementsIfEmpty(db) {
+  const count = db.prepare('SELECT COUNT(*) AS c FROM announcements').get().c;
+  if (count > 0) return;
+  const insert = db.prepare(`
+    INSERT INTO announcements (title, category, priority, summary, action_label, action_target, published_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  const items = [
+    [
+      'National Cyber Fraud Golden-Hour Advisory',
+      'Cyber & Online Fraud',
+      'urgent',
+      'If you lose money to a UPI, OTP, or phishing scam, call 1930 immediately or report at cybercrime.gov.in within 1–2 hours to improve chances of freezing the beneficiary account.',
+      'Read Cyber Rights Guide',
+      'rights',
+      '2026-12-24 09:30:00',
+    ],
+    [
+      'Upcoming National Lok Adalat — Free Pre-Litigation Settlement',
+      'Legal Aid Update',
+      'important',
+      'District Legal Services Authorities are accepting eligible tenancy, wage, utility, and consumer dispute matters for fast, no-fee Lok Adalat mediation.',
+      'Find Local DLSA Clinic',
+      'directory',
+      '2026-12-22 11:00:00',
+    ],
+    [
+      'Free Legal Aid Eligibility Reminder (Section 12)',
+      'Legal Awareness',
+      'info',
+      'Women, children, SC/ST citizens, persons with disabilities, industrial workmen, and persons in custody qualify for free legal aid regardless of income limit.',
+      'Check Eligibility Now',
+      'eligibility',
+      '2026-12-20 14:15:00',
+    ],
+    [
+      'New Document Templates Available for Citizens',
+      'Portal Update',
+      'info',
+      'Use AidLink’s updated notice builder to draft Security Deposit Return requests, RTI Section 6(1) applications, Unpaid Salary demands, and POSH complaints.',
+      'Open Notice Builder',
+      'templates',
+      '2026-12-18 10:00:00',
+    ],
+  ];
+  for (const row of items) insert.run(...row);
+}
+
+export function seedAwarenessTopicsIfEmpty(db) {
+  const count = db.prepare('SELECT COUNT(*) AS c FROM awareness_topics').get().c;
+  if (count > 0) return;
+
+  const insert = db.prepare(`
+    INSERT INTO awareness_topics (
+      slug, group_type, badge_label, title, simple_summary, everyday_example, why_it_matters, key_points_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const topics = [
+    // === 1. FUNDAMENTAL RIGHTS (Constitution of India, Part III) ===
+    [
+      'right-to-equality',
+      'fundamental_rights',
+      'Articles 14–18',
+      'Right to Equality',
+      'Every person is equal before the law. The government cannot discriminate against you because of religion, race, caste, sex, or place of birth.',
+      'You cannot be denied entry to a public school, hospital, park, or government job purely because of your background or gender.',
+      'Protects fairness in opportunities, wages, courts, and everyday public life.',
+      [
+        'Equal protection of the laws for every citizen and resident (Article 14).',
+        'No discrimination by the State in public access or services (Article 15).',
+        'Equal opportunity in public employment (Article 16).',
+        'Untouchability is strictly abolished and punishable by law (Article 17).',
+      ],
+    ],
+    [
+      'right-to-freedom',
+      'fundamental_rights',
+      'Articles 19–22',
+      'Right to Freedom & Life',
+      'Guarantees core personal liberties — speaking your mind peacefully, moving and living anywhere in India, working in any lawful job, and living with dignity.',
+      'You have the right to privacy, clean drinking water, fair wages, and to be told why you are arrested and consult a lawyer.',
+      'Forms the backbone of everyday independence, safety, and protection against unfair arrest.',
+      [
+        'Freedom of speech, peaceful assembly, association, movement, residence & profession (Article 19).',
+        'Protection against unfair punishment or being forced to testify against yourself (Article 20).',
+        'Right to life, personal liberty, dignity, and privacy (Article 21) plus free education for ages 6–14 (21A).',
+        'Safeguards during arrest: know the grounds, speak to a lawyer, see a Magistrate within 24 hours (Article 22).',
+      ],
+    ],
+    [
+      'right-against-exploitation',
+      'fundamental_rights',
+      'Articles 23–24',
+      'Right Against Exploitation',
+      'Bans human trafficking, forced unpaid labour, debt bondage, and employing children under 14 in hazardous jobs.',
+      'If an employer confiscates your ID, refuses to let you quit, or makes a child work in a factory or mine, it is unconstitutional and illegal.',
+      'Protects vulnerable workers, migrants, women, and children from abuse.',
+      [
+        'Human trafficking and forced labour (begar) are strictly prohibited (Article 23).',
+        'Children under 14 cannot be employed in factories, mines, or dangerous occupations (Article 24).',
+      ],
+    ],
+    [
+      'right-to-freedom-of-religion',
+      'fundamental_rights',
+      'Articles 25–28',
+      'Right to Freedom of Religion',
+      'Every person is free to believe in, follow, and peacefully practise any religion — or no religion — without coercion.',
+      'No government school can force students to attend religious instruction against their parents’ wishes.',
+      'Keeps India secular and protects peaceful coexistence across all communities.',
+      [
+        'Freedom of conscience and right to profess, practise, and propagate religion (Article 25).',
+        'No person can be forced to pay taxes solely to promote a specific religion (Article 27).',
+      ],
+    ],
+    [
+      'cultural-and-educational-rights',
+      'fundamental_rights',
+      'Articles 29–30',
+      'Cultural & Educational Rights',
+      'Protects the distinct language, script, and culture of every community and lets minorities establish and run educational institutions.',
+      'No citizen can be refused admission to a government-funded college simply because of their language or religion.',
+      'Preserves diversity while keeping education open and fair to everyone.',
+      [
+        'Any section of citizens has the right to conserve its language, script, and culture (Article 29).',
+        'Minorities can establish and administer educational institutions of their choice (Article 30).',
+      ],
+    ],
+    [
+      'right-to-constitutional-remedies',
+      'fundamental_rights',
+      'Article 32',
+      'Right to Constitutional Remedies',
+      'The “heart and soul” of the Constitution: if any Fundamental Right is violated, you can go directly to the Supreme Court (Article 32) or High Court (Article 226) for relief.',
+      'If someone is illegally detained, courts can issue a Habeas Corpus order forcing authorities to produce the person immediately.',
+      'A right means little without a court that enforces it — Article 32 makes all your other rights real.',
+      [
+        'Courts can issue 5 types of orders (writs): Habeas Corpus, Mandamus, Prohibition, Quo Warranto, and Certiorari.',
+        'You can file Public Interest Litigations (PILs) when a public right affecting many citizens is violated.',
+      ],
+    ],
+
+    // === 2. CITIZENS' RIGHTS (Everyday Practical Rights) ===
+    [
+      'citizen-free-legal-aid',
+      'citizens_rights',
+      'Article 39A',
+      'Right to Free Legal Aid',
+      'Justice cannot depend on how much money you have. Eligible citizens can get a free lawyer, court-fee waivers, and mediation help from the government.',
+      'A tenant, woman, student, worker, or senior citizen facing a legal crisis can dial 15100 to connect with a free District Legal Services Authority advocate.',
+      'Removes the cost barrier so everyone can defend their rights fairly.',
+      [
+        'Covers advice, notice drafting, free advocate representation, and Lok Adalat mediation.',
+        'Women, children, SC/ST, persons with disability, industrial workmen, and people in custody qualify regardless of income.',
+      ],
+    ],
+    [
+      'citizen-rti-right',
+      'citizens_rights',
+      'Transparency',
+      'Right to Information (RTI)',
+      'Every citizen has the right to ask government offices for official records, pending file updates, and how public money is spent — without giving a reason.',
+      'If your pension, ration card, or road repair is stuck for months, you can file a ₹10 RTI asking for the official status and action taken.',
+      'Holds public offices accountable and helps solve stalled civic paperwork.',
+      [
+        'Public Information Officers must reply within 30 days (48 hours for life or liberty matters).',
+        'Standard fee is ₹10 for central offices and completely free for Below Poverty Line (BPL) families.',
+      ],
+    ],
+    [
+      'citizen-arrest-safeguards',
+      'citizens_rights',
+      'Safety',
+      'Rights During Police Questioning & Arrest',
+      'Being stopped or questioned does not take away your human dignity. Police must follow strict constitutional and Supreme Court rules.',
+      'Officers must wear name tags, prepare an arrest memo signed by a witness, and let you inform a trusted family member immediately.',
+      'Prevents illegal detention, coercion, and unfair treatment in custody.',
+      [
+        'You have the right to a free copy of the First Information Report (FIR).',
+        'Never sign blank sheets or forced confessions; request legal counsel before giving formal statements.',
+        'Women are generally protected from arrest after sunset and before sunrise.',
+      ],
+    ],
+    [
+      'citizen-consumer-protections',
+      'citizens_rights',
+      'Marketplace',
+      'Your 6 Core Consumer Rights',
+      'When you buy goods or pay for services — online or offline — the law guarantees safety, honest information, fair choice, and refunds for defects.',
+      'If a company ships a broken appliance or refuses a promised refund, you can complain free on 1915 or online via e-Jagriti without hiring a lawyer.',
+      'Protects your hard-earned money against scams, hidden charges, and poor service.',
+      [
+        'Right to Safety, Right to be Informed, Right to Choose, Right to be Heard, Right to Redressal, and Right to Consumer Education.',
+        'Complaints can be filed within 2 years of the issue from the city where you live or work.',
+      ],
+    ],
+    [
+      'citizen-workplace-dignity',
+      'citizens_rights',
+      'Workplace',
+      'Right to Fair Wages & Safe Workplace',
+      'Every worker is entitled to timely salary for work completed, safe working conditions, and protection from sexual harassment or unfair coercion.',
+      'Even if you resign or are laid off, your employer cannot legally refuse to pay wages earned for days already worked.',
+      'Ensures financial fairness and dignity at every office, shop, or factory.',
+      [
+        'Right to receive written appointment terms, payslips, and lawful final settlement.',
+        'Every organization with 10+ staff must maintain an Internal Committee under the POSH Act, 2013.',
+      ],
+    ],
+    [
+      'citizen-digital-privacy',
+      'citizens_rights',
+      'Digital',
+      'Right to Privacy & Online Safety',
+      'Your personal data, phone chats, photographs, and bank accounts are legally protected from theft, impersonation, and non-consensual sharing.',
+      'If someone steals money via UPI phishing or blackmails you online, calling 1930 quickly can help freeze the fraudulent bank account.',
+      'Keeps citizens safer in an era of digital banking and social media.',
+      [
+        'Privacy is a Fundamental Right under Article 21 (Supreme Court, Puttaswamy judgment).',
+        'Banks limit customer liability when unauthorized digital transactions are reported promptly.',
+      ],
+    ],
+
+    // === 3. ESSENTIAL LAWS EXPLAINED SIMPLY ===
+    [
+      'law-consumer-protection-2019',
+      'essential_laws',
+      'Act of 2019',
+      'Consumer Protection Act, 2019',
+      'Protects buyers of physical products, e-commerce orders, banking, insurance, and hospital services against defects, fake ads, and unfair billing.',
+      'You buy a laptop online that arrives dead and the seller blocks your refund — this law lets you demand a full refund plus compensation.',
+      'Lets everyday people resolve disputes online cheaply, often without needing a lawyer.',
+      [
+        'Covers online shopping and e-commerce platforms directly (E-Commerce Rules, 2020).',
+        'Creates District, State, and National Consumer Commissions plus mediation cells.',
+        'Helpline: 1915 (National Consumer Helpline).',
+      ],
+    ],
+    [
+      'law-rti-act-2005',
+      'essential_laws',
+      'Act of 2005',
+      'Right to Information (RTI) Act, 2005',
+      'Empowers citizens to request files, approvals, contracts, and status reports from almost any government department or funded body.',
+      'A student whose scholarship is delayed uses a short written RTI to find out which office is holding the approval.',
+      'Turns silence into a legal deadline — officials face penalties for ignoring RTI requests.',
+      [
+        '30-day response window (48 hours if life or liberty is involved).',
+        'First Appeal and Information Commission Second Appeal if no answer is given.',
+      ],
+    ],
+    [
+      'law-domestic-violence-2005',
+      'essential_laws',
+      'Act of 2005',
+      'Domestic Violence Act, 2005',
+      'Protects women from physical, emotional, verbal, sexual, and economic abuse inside a home — including the right not to be thrown out.',
+      'If a spouse threatens to lock a woman out or cuts off money for basic groceries and children’s fees, she can get a fast Magistrate protection order.',
+      'Offers civil safety relief quickly — protection, housing, and monetary support.',
+      [
+        'Protects wives, mothers, sisters, daughters, and women in shared domestic relationships.',
+        'Emergency support: 181 (Women Helpline) & 112 (Emergency).',
+      ],
+    ],
+    [
+      'law-it-act-2000',
+      'essential_laws',
+      'Act of 2000',
+      'Information Technology (IT) Act, 2000',
+      'Criminalizes online fraud, hacking, OTP/phishing scams, identity impersonation, and sharing private images without consent.',
+      'If someone creates a fake profile using your photos to ask your friends for money, it is a punishable offence under Sections 66C & 66D.',
+      'Gives police and cyber cells legal power to freeze accounts and track offenders.',
+      [
+        'Report financial cyber fraud immediately at 1930 or cybercrime.gov.in.',
+        'Keep screenshots, bank UTR numbers, URLs, and SMS alerts as evidence.',
+      ],
+    ],
+    [
+      'law-legal-services-1987',
+      'essential_laws',
+      'Act of 1987',
+      'Legal Services Authorities Act, 1987',
+      'The law that creates NALSA, State Legal Services Authorities (SLSA), District Legal Services Authorities (DLSA), and Lok Adalats.',
+      'A low-income worker who cannot afford lawyer fees receives a trained DLSA panel advocate completely free.',
+      'Establishes free legal aid and fast, no-fee Lok Adalat settlement across India.',
+      [
+        'Section 12 defines who automatically qualifies for free legal representation.',
+        'Lok Adalat awards are final and carry zero court fees.',
+      ],
+    ],
+    [
+      'law-senior-citizens-2007',
+      'essential_laws',
+      'Act of 2007',
+      'Senior Citizens Maintenance Act, 2007',
+      'Allows parents and senior citizens (60+) who cannot support themselves to claim fast, simple maintenance from adult children or legal heirs.',
+      'If elderly parents transfer their house on a promise of care and are then neglected, the tribunal can even cancel the transfer.',
+      'Protects dignity, medical care, and shelter for older family members.',
+      [
+        'Claims are heard by a Sub-Divisional Magistrate Tribunal — no advocate required.',
+        'Call Elder Line 14567 for free guidance and abuse intervention.',
+      ],
+    ],
+    [
+      'law-tenancy-rent-protection',
+      'essential_laws',
+      'Housing Laws',
+      'Tenancy & Rent Protection Laws',
+      'State Rent Control Acts, Transfer of Property Act (Sec 106), and Model Tenancy Act principles protect tenants and landlords with written agreements and fair notice.',
+      'A landlord cannot cut your water/electricity or change the lock overnight to force you out without proper legal notice.',
+      'Makes renting safer, clearer, and reduces deposit disputes.',
+      [
+        'Always sign a written rental agreement and keep digital rent transfer proofs.',
+        'Take dated move-in and move-out photos to protect your security deposit.',
+      ],
+    ],
+    [
+      'law-wages-and-posh',
+      'essential_laws',
+      'Workplace Laws',
+      'Code on Wages & POSH Act, 2013',
+      'Wage laws guarantee full, timely salary payments, while the POSH Act guarantees a confidential complaint process against workplace sexual harassment.',
+      'An employee owed two months of salary can approach the Labour Commissioner to recover dues lawfully.',
+      'Establishes basic fairness, safety, and accountability at every workplace.',
+      [
+        'Applies across formal and many informal workplaces.',
+        'Confidential POSH complaints go to the Internal Committee (IC) or Local Committee (LC).',
+      ],
+    ],
+  ];
+
+  for (const t of topics) {
+    insert.run(t[0], t[1], t[2], t[3], t[4], t[5], t[6], JSON.stringify(t[7]));
+  }
+}
+
 export function seedDatabase(db) {
+  seedAnnouncementsIfEmpty(db);
+  seedAwarenessTopicsIfEmpty(db);
   const existingUsers = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
   const existingGuides = db.prepare('SELECT COUNT(*) AS count FROM rights_guides').get().count;
   if (existingUsers > 0 && existingGuides > 0) {

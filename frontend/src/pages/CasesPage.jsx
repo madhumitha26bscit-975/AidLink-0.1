@@ -92,7 +92,7 @@ export default function CasesPage({ onNavigate, onOpenAuth, notify }) {
             <div className="grid grid-2" style={{ alignItems: 'start' }}>
               <form className="card form-stack" onSubmit={handleLookup}>
                 <h2 className="card__title serif" style={{ fontSize: '1.3rem', display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <FileSearch size={20} color="var(--brass)" aria-hidden="true" />
+                  <FileSearch size={20} color="var(--primary)" aria-hidden="true" />
                   Quick Status Lookup
                 </h2>
                 <p className="card__body">

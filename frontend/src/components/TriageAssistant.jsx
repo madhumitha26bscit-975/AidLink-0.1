@@ -39,11 +39,16 @@ export default function TriageAssistant({ onOpenGuide, onRequestAid }) {
 
   return (
     <aside className="triage-card" aria-labelledby="triage-heading">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-        <Compass size={20} color="var(--brass)" aria-hidden="true" />
-        <h2 id="triage-heading" className="triage-card__title serif">
-          Quick Rights Finder
-        </h2>
+      <div className="triage-card__header">
+        <span className="triage-card__icon" aria-hidden="true">
+          <Compass size={21} />
+        </span>
+        <div>
+          <h2 id="triage-heading" className="triage-card__title">
+            Quick Rights Finder
+          </h2>
+          <p className="field-hint">Instant match from AidLink’s legal database</p>
+        </div>
       </div>
       <p className="triage-card__sub">
         Describe what happened in plain words to match relevant guides, helplines, and aid options.

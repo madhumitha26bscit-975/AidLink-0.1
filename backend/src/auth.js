@@ -93,10 +93,14 @@ export function makeAuthMiddleware(db, secret) {
     if (!payload?.sub) return null;
     const user = db
       .prepare(
-        'SELECT id, name, email, role, phone, city, state, preferred_language, created_at FROM users WHERE id = ?'
+        'SELECT id, name, email, role, phone, city, state, preferred_language, token_version, created_at FROM users WHERE id = ?'
       )
       .get(Number(payload.sub));
-    return user || null;
+    if (!user) return null;
+    // Reject tokens issued prior to a password reset (token_version mismatch)
+    const payloadVer = Number(payload.tv ?? 0);
+    if (payloadVer !== Number(user.token_version ?? 0)) return null;
+    return user;
   }
 
   function optionalAuth(req, _res, next) {

@@ -5,6 +5,7 @@ import {
   Briefcase,
   Building2,
   CheckCircle2,
+  CheckSquare,
   FileText,
   Home,
   PhoneCall,
@@ -46,60 +47,95 @@ export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
   return (
     <>
       <section className="hero">
-        <div className="container hero__grid">
-          <div>
-            <span className="eyebrow">
-              <Scale size={14} aria-hidden="true" />
-              Free Public Justice Platform
-            </span>
-            <h1 className="hero__title">
-              Know your rights. Reach free legal help faster.
-            </h1>
-            <p className="hero__subtitle">
-              AidLink turns complex Indian laws into clear action steps, checks your free legal aid eligibility under NALSA rules, builds formal notices, and connects you with verified clinics and pro-bono advocates.
-            </p>
-            <div className="hero__cta">
-              <button type="button" className="btn btn-primary btn-lg" onClick={() => onNavigate('request')}>
-                Request Free Legal Aid
-                <ArrowRight size={18} aria-hidden="true" />
-              </button>
-              <button type="button" className="btn btn-secondary btn-lg" onClick={() => onNavigate('eligibility')}>
-                Check Eligibility
-              </button>
-            </div>
-            <div className="trust-note">
-              <span><CheckCircle2 size={15} color="var(--success)" aria-hidden="true" /> Plain-language guides</span>
-              <span><CheckCircle2 size={15} color="var(--success)" aria-hidden="true" /> Confidential intake</span>
-              <span><CheckCircle2 size={15} color="var(--success)" aria-hidden="true" /> Free notice templates</span>
+        <div className="container">
+          <div className="hero__grid">
+            <div>
+              <span className="eyebrow">
+                <Scale size={14} aria-hidden="true" />
+                Free Legal Awareness &amp; Aid Platform
+              </span>
+              <h1 className="hero__title">
+                Know your rights.{' '}
+                <span className="hero__title-accent">Reach free legal help</span>{' '}
+                faster.
+              </h1>
+              <p className="hero__subtitle">
+                AidLink simplifies Indian laws into clear steps, checks your free legal aid eligibility under NALSA rules, drafts formal notices, and connects you with verified clinics and pro-bono advocates.
+              </p>
+              <div className="hero__cta">
+                <button type="button" className="btn btn-primary btn-lg" onClick={() => onNavigate('request')}>
+                  Request Free Legal Aid
+                  <ArrowRight size={18} aria-hidden="true" />
+                </button>
+                <button type="button" className="btn btn-secondary btn-lg" onClick={() => onNavigate('eligibility')}>
+                  Check Eligibility
+                </button>
+              </div>
+              <div className="trust-note">
+                <span><CheckCircle2 size={16} color="var(--blue-600)" aria-hidden="true" /> Plain-language guides</span>
+                <span><CheckCircle2 size={16} color="var(--blue-600)" aria-hidden="true" /> Confidential intake</span>
+                <span><CheckCircle2 size={16} color="var(--blue-600)" aria-hidden="true" /> Free notice templates</span>
+              </div>
+
+              {stats && (
+                <div className="stats-strip" aria-label="AidLink platform overview">
+                  <div className="stat-card">
+                    <div className="stat-card__value">{stats.guides}</div>
+                    <div className="stat-card__label">Rights Guides</div>
+                  </div>
+                  <div className="stat-card">
+                    <div className="stat-card__value">{stats.clinics}</div>
+                    <div className="stat-card__label">Legal Aid Clinics</div>
+                  </div>
+                  <div className="stat-card">
+                    <div className="stat-card__value">{stats.lawyers}</div>
+                    <div className="stat-card__label">Pro-Bono Counsel</div>
+                  </div>
+                  <div className="stat-card">
+                    <div className="stat-card__value">{stats.workshops}</div>
+                    <div className="stat-card__label">Awareness Camps</div>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {stats && (
-              <div className="stats-strip" aria-label="AidLink platform overview">
-                <div className="stat-card">
-                  <div className="stat-card__value">{stats.guides}</div>
-                  <div className="stat-card__label">Rights Guides</div>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-card__value">{stats.clinics}</div>
-                  <div className="stat-card__label">Legal Aid Clinics</div>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-card__value">{stats.lawyers}</div>
-                  <div className="stat-card__label">Pro-Bono Lawyers</div>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-card__value">{stats.workshops}</div>
-                  <div className="stat-card__label">Awareness Camps</div>
-                </div>
-              </div>
-            )}
+            <TriageAssistant onOpenGuide={onOpenGuide} onRequestAid={onRequestAid} />
           </div>
 
-          <TriageAssistant onOpenGuide={onOpenGuide} onRequestAid={onRequestAid} />
+          <div className="quick-launch" aria-label="Quick actions">
+            <button type="button" className="quick-launch__card" onClick={() => onNavigate('rights')}>
+              <span className="quick-launch__icon" aria-hidden="true"><BookOpen size={20} /></span>
+              <span>
+                <span className="quick-launch__title">Rights Library</span>
+                <span className="quick-launch__sub">Step-by-step legal guides</span>
+              </span>
+            </button>
+            <button type="button" className="quick-launch__card" onClick={() => onNavigate('eligibility')}>
+              <span className="quick-launch__icon" aria-hidden="true"><CheckSquare size={20} /></span>
+              <span>
+                <span className="quick-launch__title">Eligibility Check</span>
+                <span className="quick-launch__sub">Free aid in 60 seconds</span>
+              </span>
+            </button>
+            <button type="button" className="quick-launch__card" onClick={() => onNavigate('templates')}>
+              <span className="quick-launch__icon" aria-hidden="true"><FileText size={20} /></span>
+              <span>
+                <span className="quick-launch__title">Draft a Notice</span>
+                <span className="quick-launch__sub">RTI, rent, wage &amp; consumer</span>
+              </span>
+            </button>
+            <button type="button" className="quick-launch__card" onClick={() => onNavigate('cases')}>
+              <span className="quick-launch__icon" aria-hidden="true"><Briefcase size={20} /></span>
+              <span>
+                <span className="quick-launch__title">Track My Case</span>
+                <span className="quick-launch__sub">Status &amp; counsel messages</span>
+              </span>
+            </button>
+          </div>
         </div>
       </section>
 
-      <section className="section">
+      <section className="section section--white">
         <div className="container">
           <div className="section__header">
             <div>
@@ -123,7 +159,7 @@ export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
                 onClick={() => onNavigate('rights', { category })}
               >
                 <span className="topic-tile__icon" aria-hidden="true">
-                  <Icon size={20} />
+                  <Icon size={21} />
                 </span>
                 <div>
                   <div className="topic-tile__title">{category}</div>
@@ -176,7 +212,7 @@ export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
         </div>
       </section>
 
-      <section className="section">
+      <section className="section section--white">
         <div className="container">
           <div className="section__header">
             <div>
@@ -188,7 +224,7 @@ export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
           </div>
 
           <div className="grid grid-3">
-            <div className="card">
+            <div className="card card--interactive">
               <div className="topic-tile__icon" aria-hidden="true"><FileText size={20} /></div>
               <h3 className="card__title">Document Notice Builder</h3>
               <p className="card__body">
@@ -201,7 +237,7 @@ export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
               </div>
             </div>
 
-            <div className="card">
+            <div className="card card--interactive">
               <div className="topic-tile__icon" aria-hidden="true"><Building2 size={20} /></div>
               <h3 className="card__title">Clinics &amp; Pro-Bono Counsel</h3>
               <p className="card__body">
@@ -214,7 +250,7 @@ export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
               </div>
             </div>
 
-            <div className="card">
+            <div className="card card--interactive">
               <div className="topic-tile__icon" aria-hidden="true"><Users size={20} /></div>
               <h3 className="card__title">Trackable Aid Requests</h3>
               <p className="card__body">
@@ -238,12 +274,16 @@ export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
                 <h2 className="section__title">National Toll-Free Helplines</h2>
                 <p className="section__lead">Key public support numbers available across India.</p>
               </div>
+              <button type="button" className="btn btn-secondary" onClick={() => onNavigate('rights')}>
+                All Helplines
+                <ArrowRight size={15} aria-hidden="true" />
+              </button>
             </div>
             <div className="grid grid-4">
               {helplines.map((h) => (
                 <div key={h.id} className="card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <span className="badge badge-danger">
+                    <span className="badge badge-navy">
                       <PhoneCall size={11} aria-hidden="true" />
                       {h.number}
                     </span>
@@ -252,7 +292,7 @@ export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
                   <h3 className="card__title" style={{ fontSize: '1rem' }}>{h.name}</h3>
                   <p className="card__body" style={{ fontSize: '0.84rem' }}>{h.description}</p>
                   <div className="card__footer">
-                    <a href={`tel:${h.number}`} className="btn btn-secondary btn-sm">Call {h.number}</a>
+                    <a href={`tel:${h.number}`} className="btn btn-primary btn-sm">Call {h.number}</a>
                   </div>
                 </div>
               ))}
@@ -260,6 +300,28 @@ export default function HomePage({ onNavigate, onOpenGuide, onRequestAid }) {
           </div>
         </section>
       )}
+
+      <section className="section section--white">
+        <div className="container">
+          <div className="cta-banner">
+            <div>
+              <h2>Ready to get clear guidance on your legal issue?</h2>
+              <p>
+                Submit a confidential legal aid request without needing an account, or locate a verified free clinic in your city.
+              </p>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <button type="button" className="btn btn-white btn-lg" onClick={() => onNavigate('request')}>
+                Request Free Aid
+                <ArrowRight size={17} aria-hidden="true" />
+              </button>
+              <button type="button" className="btn btn-outline-white btn-lg" onClick={() => onNavigate('directory')}>
+                Find a Clinic
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
     </>
   );
 }

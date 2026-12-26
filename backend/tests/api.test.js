@@ -79,19 +79,37 @@ describe('AidLink Full-Stack API & SQLite Integration', () => {
     assert.equal(res.body.database, 'connected');
   });
 
-  it('registers a new citizen and rejects duplicate email', async () => {
+  it('registers a new citizen with mobile number and location, rejects invalid phone and duplicate email', async () => {
+    const badPhone = await api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Bad Phone User',
+        email: 'badphone@example.org',
+        password: 'StrongPassword@1',
+        phone: '12345',
+        city: 'Kochi',
+        require_contact: true,
+      }),
+    });
+    assert.equal(badPhone.status, 400);
+
     const reg = await api('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
         name: 'Test Citizen',
         email: 'newcitizen@example.org',
         password: 'StrongPassword@1',
+        phone: '+91 98765 43210',
         city: 'Kochi',
         state: 'Kerala',
+        require_contact: true,
       }),
     });
     assert.equal(reg.status, 201);
     assert.equal(reg.body.user.role, 'citizen');
+    assert.equal(reg.body.user.phone, '+91 98765 43210');
+    assert.equal(reg.body.user.city, 'Kochi');
+    assert.equal(reg.body.user.state, 'Kerala');
     assert.ok(reg.body.token);
 
     const dup = await api('/api/auth/register', {
@@ -332,5 +350,104 @@ describe('AidLink Full-Stack API & SQLite Integration', () => {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert.equal(del.status, 200);
+  });
+
+  it('enforces password strength and handles secure forgot/reset password with session revocation', async () => {
+    const weak = await api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Weak Pw User',
+        email: 'weak@example.org',
+        password: 'password123',
+      }),
+    });
+    assert.equal(weak.status, 400);
+
+    // Log in to obtain an existing session token
+    const loginBefore = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'newcitizen@example.org', password: 'StrongPassword@1' }),
+    });
+    assert.equal(loginBefore.status, 200);
+    const oldToken = loginBefore.body.token;
+
+    // Unknown email returns generic 200 with NO token leaked
+    const unknownForgot = await api('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'nonexistent-person@example.org' }),
+    });
+    assert.equal(unknownForgot.status, 200);
+    assert.equal(unknownForgot.body.dev_reset_token, undefined);
+
+    // Known email returns generic 200 + dev preview token in test/dev mode
+    const knownForgot = await api('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'newcitizen@example.org' }),
+    });
+    assert.equal(knownForgot.status, 200);
+    assert.ok(knownForgot.body.dev_reset_token);
+    const resetToken = knownForgot.body.dev_reset_token;
+
+    // Reset password using single-use token
+    const resetRes = await api('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token: resetToken, new_password: 'NewStrong@Password2' }),
+    });
+    assert.equal(resetRes.status, 200);
+
+    // Reusing the same token must fail
+    const reuse = await api('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token: resetToken, new_password: 'Another@Password3' }),
+    });
+    assert.equal(reuse.status, 400);
+
+    // Old JWT issued before reset must be rejected (token_version incremented)
+    const oldSession = await api('/api/auth/me', {
+      headers: { Authorization: `Bearer ${oldToken}` },
+    });
+    assert.equal(oldSession.status, 401);
+
+    // Old password fails, new password succeeds
+    const oldLogin = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'newcitizen@example.org', password: 'StrongPassword@1' }),
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'newcitizen@example.org', password: 'NewStrong@Password2' }),
+    });
+    assert.equal(newLogin.status, 200);
+    assert.ok(newLogin.body.token);
+  });
+
+  it('loads personalized user dashboard with legal awareness, services, and important updates', async () => {
+    const unauth = await api('/api/dashboard');
+    assert.equal(unauth.status, 401);
+
+    const dash = await api('/api/dashboard', {
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(dash.status, 200);
+    assert.equal(dash.body.user.email, 'ananya@aidlink.org');
+    assert.ok(dash.body.stats.active_cases >= 1);
+    assert.ok(dash.body.legal_awareness.total_guides >= 8);
+    assert.ok(dash.body.legal_services.nearby_clinics.length >= 1);
+    assert.ok(dash.body.important_updates.announcements.length >= 3);
+    assert.ok(dash.body.helplines.length >= 4);
+  });
+
+  it('serves simple-language fundamental rights, citizens rights, and essential laws', async () => {
+    const res = await api('/api/guides/awareness');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.fundamental_rights.length, 6);
+    assert.equal(res.body.citizens_rights.length, 6);
+    assert.equal(res.body.essential_laws.length, 8);
+
+    const search = await api('/api/guides/awareness?q=equality');
+    assert.equal(search.status, 200);
+    assert.ok(search.body.fundamental_rights.some((t) => t.title.includes('Equality')));
   });
 });

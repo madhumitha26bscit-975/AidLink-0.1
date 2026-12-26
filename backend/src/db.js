@@ -28,7 +28,18 @@ export function initSchema(db) {
       city TEXT DEFAULT '',
       state TEXT DEFAULT '',
       preferred_language TEXT DEFAULT 'English',
+      token_version INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
     CREATE TABLE IF NOT EXISTS rights_guides (
@@ -207,13 +218,43 @@ export function initSchema(db) {
       description TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS announcements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL,
+      priority TEXT NOT NULL DEFAULT 'info' CHECK (priority IN ('urgent', 'important', 'info')),
+      summary TEXT NOT NULL,
+      action_label TEXT DEFAULT '',
+      action_target TEXT DEFAULT 'rights',
+      published_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS awareness_topics (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      group_type TEXT NOT NULL CHECK (group_type IN ('fundamental_rights', 'citizens_rights', 'essential_laws')),
+      badge_label TEXT NOT NULL,
+      title TEXT NOT NULL,
+      simple_summary TEXT NOT NULL,
+      everyday_example TEXT NOT NULL,
+      why_it_matters TEXT NOT NULL,
+      key_points_json TEXT NOT NULL DEFAULT '[]'
+    );
+
     CREATE INDEX IF NOT EXISTS idx_guides_category ON rights_guides(category);
     CREATE INDEX IF NOT EXISTS idx_requests_user ON aid_requests(user_id);
     CREATE INDEX IF NOT EXISTS idx_requests_status ON aid_requests(status);
     CREATE INDEX IF NOT EXISTS idx_messages_request ON case_messages(request_id);
     CREATE INDEX IF NOT EXISTS idx_lawyers_specialty ON lawyers(specialty);
     CREATE INDEX IF NOT EXISTS idx_clinics_city ON legal_clinics(city);
+    CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id);
   `);
+
+  // Safe migration for pre-existing DBs created before token_version existed
+  const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userCols.includes('token_version')) {
+    db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0;');
+  }
 }
 
 export function safeJsonParse(raw, fallback = []) {

@@ -52,7 +52,7 @@ export default function Footer({ onNavigate }) {
 
         <div className="footer__bottom">
           <span>
-            <strong>Disclaimer:</strong> AidLink provides general legal information and aid coordination based on the Indian legal framework. It does not constitute formal legal advice.
+            <strong style={{ color: '#fff' }}>Disclaimer:</strong> AidLink provides general legal information and aid coordination based on the Indian legal framework. It does not constitute formal legal advice.
           </span>
           <span>© {new Date().getFullYear()} AidLink Platform</span>
         </div>

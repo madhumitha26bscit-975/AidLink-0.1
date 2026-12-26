@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ChevronRight, Home } from 'lucide-react';
 import { apiRequest } from './api.js';
-import AuthDialog from './components/AuthDialog.jsx';
 import EmergencyBanner from './components/EmergencyBanner.jsx';
 import Footer from './components/Footer.jsx';
 import GuideReaderDialog from './components/GuideReaderDialog.jsx';
@@ -10,15 +10,21 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx';
 import AidRequestPage from './pages/AidRequestPage.jsx';
 import CasesPage from './pages/CasesPage.jsx';
+import DashboardPage from './pages/DashboardPage.jsx';
 import DirectoryPage from './pages/DirectoryPage.jsx';
 import EligibilityPage from './pages/EligibilityPage.jsx';
 import HomePage from './pages/HomePage.jsx';
+import LoginPage from './pages/LoginPage.jsx';
+import RegisterPage from './pages/RegisterPage.jsx';
 import RightsPage from './pages/RightsPage.jsx';
 import TemplatesPage from './pages/TemplatesPage.jsx';
 import WorkshopsPage from './pages/WorkshopsPage.jsx';
 
 const PAGE_TITLES = {
   home: 'AidLink — Legal Awareness & Legal Aid',
+  dashboard: 'Dashboard | AidLink',
+  login: 'Sign In | AidLink',
+  register: 'Create Account | AidLink',
   rights: 'Know Your Rights | AidLink',
   eligibility: 'Free Legal Aid Eligibility | AidLink',
   directory: 'Legal Aid Directory | AidLink',
@@ -29,12 +35,33 @@ const PAGE_TITLES = {
   admin: 'Admin Console | AidLink',
 };
 
+const PAGE_LABELS = {
+  login: 'Sign In',
+  dashboard: 'Dashboard',
+  register: 'Register',
+  rights: 'Know Your Rights',
+  eligibility: 'Eligibility Checker',
+  directory: 'Legal Directory',
+  request: 'Request Legal Aid',
+  cases: 'Case Tracker',
+  templates: 'Document Builder',
+  workshops: 'Workshops & Camps',
+  admin: 'Admin Console',
+};
+
 function AidLinkShell() {
   const { user } = useAuth();
-  const [page, setPage] = useState('home');
+  const [page, setPage] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('resetToken') ? 'login' : 'home';
+  });
+  const [authMode, setAuthMode] = useState('login');
+  const [resetTokenParam] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('resetToken') || '';
+  });
   const [rightsCategory, setRightsCategory] = useState('All');
   const [requestPrefill, setRequestPrefill] = useState(null);
-  const [authDialog, setAuthDialog] = useState({ open: false, mode: 'login' });
   const [activeGuide, setActiveGuide] = useState(null);
   const [guidesRefreshKey, setGuidesRefreshKey] = useState(0);
   const [toasts, setToasts] = useState([]);
@@ -60,6 +87,16 @@ function AidLinkShell() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const openAuthPage = useCallback((mode = 'login') => {
+    if (mode === 'register') {
+      setPage('register');
+    } else {
+      setAuthMode(mode);
+      setPage('login');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const handleRequestAid = useCallback((category, title = '', eligibility_flag = 'not_checked', preferred_clinic_id = null, preferred_lawyer_id = null) => {
     setRequestPrefill({ category, title, eligibility_flag, preferred_clinic_id, preferred_lawyer_id });
     setPage('request');
@@ -77,7 +114,7 @@ function AidLinkShell() {
 
   const handleToggleBookmark = useCallback(async (guide) => {
     if (!user) {
-      setAuthDialog({ open: true, mode: 'login' });
+      openAuthPage('login');
       notify('Please sign in to save rights guides.', 'info');
       return;
     }
@@ -89,7 +126,7 @@ function AidLinkShell() {
     } catch (err) {
       notify(err.message, 'error');
     }
-  }, [user, notify]);
+  }, [user, notify, openAuthPage]);
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -97,10 +134,85 @@ function AidLinkShell() {
       <Navbar
         page={page}
         onNavigate={navigate}
-        onOpenAuth={(mode = 'login') => setAuthDialog({ open: true, mode })}
+        onOpenAuth={openAuthPage}
       />
 
       <main id="main-content" tabIndex={-1} style={{ flex: 1 }}>
+        {page !== 'home' && page !== 'login' && page !== 'register' && (
+          <nav className="breadcrumb-bar no-print" aria-label="Breadcrumb">
+            <div className="container breadcrumb-bar__inner">
+              <div className="breadcrumb-trail">
+                <button type="button" className="breadcrumb-home-btn" onClick={() => navigate('home')}>
+                  <Home size={14} aria-hidden="true" />
+                  Home
+                </button>
+                <ChevronRight size={14} aria-hidden="true" />
+                <span className="breadcrumb-current">{PAGE_LABELS[page] || page}</span>
+              </div>
+              <div className="breadcrumb-shortcuts">
+                {page !== 'rights' && (
+                  <button type="button" className="chip-btn" onClick={() => navigate('rights')}>
+                    Rights Guides
+                  </button>
+                )}
+                {page !== 'directory' && (
+                  <button type="button" className="chip-btn" onClick={() => navigate('directory')}>
+                    Clinics
+                  </button>
+                )}
+                {page !== 'request' && (
+                  <button type="button" className="chip-btn" onClick={() => navigate('request')}>
+                    Request Aid
+                  </button>
+                )}
+              </div>
+            </div>
+          </nav>
+        )}
+
+        {page === 'login' && (
+          <LoginPage
+            initialMode={authMode}
+            initialResetToken={resetTokenParam}
+            onBack={() => navigate('home')}
+            onGoRegister={() => openAuthPage('register')}
+            notify={notify}
+            onSuccess={(u, mode) => {
+              notify(
+                mode === 'register'
+                  ? `Welcome to AidLink, ${u.name}!`
+                  : `Signed in as ${u.name} (${u.role}).`,
+                'success'
+              );
+              if (u.role === 'admin') navigate('admin');
+              else navigate('dashboard');
+            }}
+          />
+        )}
+
+        {page === 'register' && (
+          <RegisterPage
+            onBack={() => navigate('home')}
+            onGoLogin={() => openAuthPage('login')}
+            onSuccess={(u) => {
+              notify(`Welcome to AidLink, ${u.name}! Your account is ready.`, 'success');
+              navigate('dashboard');
+            }}
+          />
+        )}
+
+        {page === 'dashboard' && (
+          <DashboardPage
+            onNavigate={navigate}
+            onOpenAuth={openAuthPage}
+            onOpenGuide={handleOpenGuide}
+            onToggleBookmark={handleToggleBookmark}
+            onRequestAid={handleRequestAid}
+            notify={notify}
+            refreshKey={guidesRefreshKey}
+          />
+        )}
+
         {page === 'home' && (
           <HomePage
             onNavigate={navigate}
@@ -133,7 +245,7 @@ function AidLinkShell() {
         {page === 'cases' && (
           <CasesPage
             onNavigate={navigate}
-            onOpenAuth={(mode = 'login') => setAuthDialog({ open: true, mode })}
+            onOpenAuth={openAuthPage}
             notify={notify}
           />
         )}
@@ -152,16 +264,6 @@ function AidLinkShell() {
       </main>
 
       <Footer onNavigate={navigate} />
-
-      <AuthDialog
-        open={authDialog.open}
-        initialMode={authDialog.mode}
-        onClose={() => setAuthDialog((prev) => ({ ...prev, open: false }))}
-        onSuccess={(u, mode) => {
-          notify(mode === 'register' ? `Welcome to AidLink, ${u.name}!` : `Signed in as ${u.name} (${u.role}).`, 'success');
-          if (u.role === 'admin' && page === 'home') setPage('admin');
-        }}
-      />
 
       <GuideReaderDialog
         guide={activeGuide}
