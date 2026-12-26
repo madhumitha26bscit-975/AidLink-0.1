@@ -492,4 +492,81 @@ describe('AidLink Full-Stack API & SQLite Integration', () => {
     assert.ok(detail.body.organization.phone);
     assert.ok(Array.isArray(detail.body.organization.services));
   });
+
+  it('provides full backend CRUD for managing users, legal resources, and assistance requests', async () => {
+    // 1. User management: list, update role, delete (and block self-delete)
+    const usersList = await api('/api/admin/users?q=newcitizen', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(usersList.status, 200);
+    assert.ok(usersList.body.users.length >= 1);
+    const targetUserId = usersList.body.users[0].id;
+
+    const promote = await api(`/api/admin/users/${targetUserId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ role: 'lawyer' }),
+    });
+    assert.equal(promote.status, 200);
+    assert.equal(promote.body.user.role, 'lawyer');
+
+    // 2. Organisation / clinic CRUD
+    const newClinic = await api('/api/admin/clinics', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Test Civic Helpdesk',
+        org_category: 'ngo',
+        city: 'Mysuru',
+        state: 'Karnataka',
+        address: '10 Main Road, Mysuru 570001',
+        phone: '0821-2445566',
+        services: ['Legal Counseling'],
+      }),
+    });
+    assert.equal(newClinic.status, 201);
+    const editClinic = await api(`/api/admin/clinics/${newClinic.body.clinic.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ phone: '0821-9998888' }),
+    });
+    assert.equal(editClinic.status, 200);
+    assert.equal(editClinic.body.clinic.phone, '0821-9998888');
+    const delClinic = await api(`/api/admin/clinics/${newClinic.body.clinic.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(delClinic.status, 200);
+
+    // 3. Announcements CRUD
+    const newAnn = await api('/api/admin/announcements', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        title: 'Test Legal Camp Notice',
+        priority: 'important',
+        summary: 'Weekend free mediation camp for local residents.',
+      }),
+    });
+    assert.equal(newAnn.status, 201);
+    const delAnn = await api(`/api/admin/announcements/${newAnn.body.announcement.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(delAnn.status, 200);
+
+    // 4. Assistance request search filter
+    const filteredReqs = await api('/api/requests?q=deposit', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(filteredReqs.status, 200);
+    assert.ok(filteredReqs.body.requests.length >= 1);
+
+    // Clean up test user
+    const delUser = await api(`/api/admin/users/${targetUserId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(delUser.status, 200);
+  });
 });

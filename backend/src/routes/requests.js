@@ -230,6 +230,9 @@ export function createRequestsRouter(db, config, authMw) {
   // List cases for signed-in user (citizen sees own, lawyer sees assigned + open queue, admin sees all)
   router.get('/', authMw.requireAuth, (req, res) => {
     const status = cleanString(req.query.status, 40);
+    const urgency = cleanString(req.query.urgency, 20);
+    const category = cleanString(req.query.category, 80);
+    const q = cleanString(req.query.q, 100).toLowerCase();
     const scope = cleanString(req.query.scope, 20);
     let rows = [];
 
@@ -274,8 +277,21 @@ export function createRequestsRouter(db, config, authMw) {
     if (status && status !== 'all' && req.user.role !== 'admin') {
       rows = rows.filter((r) => r.status === status);
     }
+    if (urgency && urgency !== 'all' && URGENCY_LEVELS.includes(urgency)) {
+      rows = rows.filter((r) => r.urgency === urgency);
+    }
+    if (category && category !== 'all' && category !== 'All') {
+      rows = rows.filter((r) => r.category === category);
+    }
+    if (q) {
+      rows = rows.filter((r) =>
+        `${r.ref_code} ${r.title} ${r.applicant_name} ${r.applicant_email} ${r.city} ${r.category}`
+          .toLowerCase()
+          .includes(q)
+      );
+    }
 
-    res.json({ requests: rows.map((r) => hydrateRequest(db, r, false)) });
+    res.json({ requests: rows.map((r) => hydrateRequest(db, r, false)), total: rows.length });
   });
 
   // Get single case with messages & attachments
