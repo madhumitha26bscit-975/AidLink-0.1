@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, Building2, Plus, Shield, Trash2 } from 'lucide-react';
+import { Bell, Building2, Database, Plus, Shield, Trash2 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { StatusBadge, UrgencyBadge } from '../components/StatusBadge.jsx';
@@ -25,6 +25,8 @@ export default function AdminDashboardPage({ notify, onGuidesChanged }) {
   const [clinics, setClinics] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [users, setUsers] = useState([]);
+  const [fbStatus, setFbStatus] = useState(null);
+  const [fbSyncing, setFbSyncing] = useState(false);
   const [selectedCaseId, setSelectedCaseId] = useState(null);
 
   const [caseStatus, setCaseStatus] = useState('all');
@@ -74,13 +76,14 @@ export default function AdminDashboardPage({ notify, onGuidesChanged }) {
       const userParams = new URLSearchParams();
       if (userQuery.trim()) userParams.set('q', userQuery.trim());
 
-      const [ov, cs, gd, cl, an, us] = await Promise.all([
+      const [ov, cs, gd, cl, an, us, fb] = await Promise.all([
         apiRequest('/api/admin/overview'),
         apiRequest(`/api/requests?${reqParams.toString()}`),
         apiRequest('/api/guides'),
         apiRequest('/api/directory/clinics'),
         apiRequest('/api/admin/announcements'),
         apiRequest(`/api/admin/users?${userParams.toString()}`),
+        apiRequest('/api/firebase/status').catch(() => null),
       ]);
       setOverview(ov);
       setCases(cs.requests || []);
@@ -88,6 +91,7 @@ export default function AdminDashboardPage({ notify, onGuidesChanged }) {
       setClinics(cl.clinics || []);
       setAnnouncements(an.announcements || []);
       setUsers(us.users || []);
+      if (fb) setFbStatus(fb);
     } catch (err) {
       notify(err.message, 'error');
     }
@@ -236,6 +240,19 @@ export default function AdminDashboardPage({ notify, onGuidesChanged }) {
     }
   };
 
+  const handleFirebaseSync = async () => {
+    setFbSyncing(true);
+    try {
+      const res = await apiRequest('/api/firebase/sync', { method: 'POST' });
+      notify(res.message || 'Synced to Cloud Firestore.', 'success');
+      loadAll();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setFbSyncing(false);
+    }
+  };
+
   return (
     <>
       <section className="page-hero">
@@ -278,6 +295,28 @@ export default function AdminDashboardPage({ notify, onGuidesChanged }) {
                 <div className="stat-card__value">{overview.totals.announcements}</div>
                 <div className="stat-card__label">Announcements</div>
               </div>
+            </div>
+          )}
+
+          {fbStatus && (
+            <div className={`alert ${fbStatus.configured ? 'alert-success' : 'alert-info'}`} style={{ marginBottom: 20, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                <Database size={18} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+                <div>
+                  <strong style={{ display: 'block' }}>
+                    Firebase Cloud Firestore: {fbStatus.configured ? `Connected (${fbStatus.project_id} · ${fbStatus.mode})` : 'Credentials Needed'}
+                  </strong>
+                  <span style={{ fontSize: '0.84rem' }}>{fbStatus.message}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!fbStatus.configured || fbSyncing}
+                onClick={handleFirebaseSync}
+              >
+                {fbSyncing ? 'Syncing...' : 'Sync to Firestore'}
+              </button>
             </div>
           )}
 

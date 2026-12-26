@@ -569,4 +569,29 @@ describe('AidLink Full-Stack API & SQLite Integration', () => {
     });
     assert.equal(delUser.status, 200);
   });
+
+  it('reports honest Firebase Firestore status and guards admin sync endpoint', async () => {
+    const status = await api('/api/firebase/status');
+    assert.equal(status.status, 200);
+    assert.equal(typeof status.body.configured, 'boolean');
+    assert.equal(status.body.active_primary_db, 'sqlite');
+
+    const unauthSync = await api('/api/firebase/sync', { method: 'POST' });
+    assert.equal(unauthSync.status, 401);
+
+    const citizenSync = await api('/api/firebase/sync', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(citizenSync.status, 403);
+
+    // Without live credentials, admin sync returns 503 honestly instead of faking success
+    if (!status.body.configured) {
+      const adminSync = await api('/api/firebase/sync', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(adminSync.status, 503);
+    }
+  });
 });

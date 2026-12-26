@@ -8,11 +8,13 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "seed": "node src/seed.js",
+    "firebase:seed": "node src/firebase/seed.js",
     "test": "node --test tests/api.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
     "express": "^4.21.2",
+    "firebase-admin": "^14.7.0",
     "helmet": "^8.0.0",
     "multer": "^2.0.0"
   }

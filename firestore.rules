@@ -1,0 +1,824 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — AidLink Legal Awareness & Legal Aid
+// ===============================================================
+//
+// Authority Model:
+//   - Roles come exclusively from verified Firebase Auth custom claims:
+//     request.auth.token.role in ['citizen', 'lawyer', 'admin'].
+//   - Privileged roles ('lawyer', 'admin') and password credentials are
+//     managed exclusively by the trusted backend via firebase-admin SDK.
+//   - Default deny applies at root for any unmatched path.
+//
+// Collection: users/{userId}
+// Document ID: Firebase Auth UID (or synced integer ID string via Admin SDK)
+// Fields:
+//   - id: string (1..128) | int (>0) (optional, immutable on update)
+//   - name: string (required, 2..120 chars)
+//   - email: string (required, valid email, <=160 chars, immutable for owner)
+//   - role: string (optional, enum: 'citizen'|'lawyer'|'admin', admin-only write)
+//   - phone: string (optional, 0..30 chars)
+//   - city: string (optional, 0..80 chars)
+//   - state: string (optional, 0..80 chars)
+//   - preferred_language: string (optional, 0..40 chars)
+//   - token_version: int (>=0, server-only; never writable by clients)
+//   - created_at: timestamp | ISO/SQLite date string (required, immutable)
+//   NOTE: password_hash and password_salt are strictly server-only and
+//         must never exist in client-accessible documents.
+//
+// Subcollection: users/{userId}/bookmarks/{guideId}
+// Document ID: guide ID or slug
+// Fields:
+//   - guide_id: int (>0) | string (1..100) (required, immutable)
+//   - created_at: timestamp | ISO/SQLite date string (required, immutable)
+//
+// Public Reference Collections (public read; admin write with schema validation):
+//   - rights_guides/{guideId}
+//       id?, slug, title, category, summary, key_rights, action_steps,
+//       documents, laws, helplines, keywords?, read_minutes, is_featured,
+//       created_at?, updated_at
+//   - legal_clinics/{clinicId}
+//       id?, name, type, org_category, city, state, address, phone,
+//       email?, website?, hours, services, languages, verified, created_at?
+//   - lawyers/{lawyerId}
+//       id?, user_id?, name, bar_id, specialty, city, state,
+//       experience_years, languages, bio, pro_bono_available,
+//       cases_helped, verified, created_at?
+//   - document_templates/{templateId}
+//       id?, slug, title, category, description, fields, body_template,
+//       created_at?
+//   - workshops/{workshopId}
+//       id?, title, category, mode, venue, city, event_date, event_time,
+//       host, capacity, registered_count, description, created_at?
+//   - helplines/{helplineId}
+//       id?, name, number, category, availability, region, description
+//   - announcements/{announcementId}
+//       id?, title, category, priority, summary, action_label?,
+//       action_target?, published_at
+//   - awareness_topics/{topicId}
+//       id?, slug, group_type, badge_label, title, simple_summary,
+//       everyday_example, why_it_matters, key_points
+//
+// Collection: aid_requests/{requestId}
+// Document ID: request ID
+// Fields:
+//   - id: int (>0) | string (1..128) (optional, immutable)
+//   - ref_code: string (required, 4..40 chars, [A-Z0-9-], immutable)
+//   - user_id: string (1..128) | int (>0) (required, equals auth.uid on create, immutable)
+//   - applicant_name: string (required, 2..120 chars)
+//   - applicant_email: string (required, valid email, <=160 chars)
+//   - applicant_phone: string (optional, 0..30 chars)
+//   - city: string (required, 1..80 chars)
+//   - state: string (required, 1..80 chars)
+//   - category: string (required, LEGAL_CATEGORIES enum)
+//   - urgency: string (required, 'urgent'|'high'|'normal')
+//   - language: string (required, 2..40 chars)
+//   - title: string (required, 6..180 chars)
+//   - description: string (required, 20..4000 chars)
+//   - eligibility_flag: string (required, 'eligible'|'not_eligible'|'not_checked')
+//   - assigned_lawyer_id: null | string (1..128) | int (>0) (required, null on create)
+//   - preferred_clinic_id: null | string (1..128) | int (>0) (optional)
+//   - status: string (required, 'submitted'|'under_review'|'assigned'|'in_progress'|'resolved'|'closed')
+//   - resolution_note: string (optional, 0..1000 chars; empty/omitted on create)
+//   - created_at: timestamp | ISO/SQLite date string (required, immutable)
+//   - updated_at: timestamp | ISO/SQLite date string (required)
+//
+// Subcollection: aid_requests/{requestId}/messages/{messageId}
+// Document ID: message ID (immutable after create)
+// Fields:
+//   - id: int (>0) | string (1..128) (optional)
+//   - request_id: string (1..128) | int (>0) (required, must match parent requestId)
+//   - sender_id: string (1..128) (required, must match request.auth.uid)
+//   - sender_name: string (required, 1..120 chars)
+//   - sender_role: string (required, must match caller's trusted role claim)
+//   - body: string (required, 2..2000 chars)
+//   - created_at: timestamp | ISO/SQLite date string (required)
+//
+// Collection: eligibility_checks/{checkId}
+// Document ID: check ID (immutable; admin delete only)
+// Fields:
+//   - id: int (>0) (optional)
+//   - user_id: string (1..128) (required, must equal request.auth.uid)
+//   - annual_income: int (required, 0..1000000000)
+//   - category_flags: list (required, <=8 items, enum subset)
+//   - issue_category: string (required, 2..80 chars)
+//   - is_eligible: bool (required)
+//   - reasons: list (required, <=15 items)
+//   - created_at: timestamp | ISO/SQLite date string (required)
+//
+// Collection: workshop_registrations/{regId}
+// Document ID: registration ID (immutable on update; owner/admin delete)
+// Fields:
+//   - id: int (>0) (optional)
+//   - workshop_id: int (>0) | string (1..128) (required, must exist in workshops)
+//   - user_id: string (1..128) (required, must equal request.auth.uid)
+//   - attendee_name: string (required, 2..100 chars)
+//   - attendee_email: string (required, valid email, <=160 chars)
+//   - created_at: timestamp | ISO/SQLite date string (required)
+//
+// Collection: password_resets/{resetId}
+//   - Strictly server-only (firebase-admin SDK). Zero client access.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Authentication & Role Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        ('role' in request.auth.token) &&
+        request.auth.token.role == 'admin';
+    }
+
+    function isLawyer() {
+      return isAuthenticated() &&
+        ('role' in request.auth.token) &&
+        request.auth.token.role == 'lawyer';
+    }
+
+    function isCitizen() {
+      return isAuthenticated() &&
+        (!('role' in request.auth.token) || request.auth.token.role == 'citizen');
+    }
+
+    // ===============================================================
+    // Generic Field & Type Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isStringInRange(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalStringInRange(data, field, minLen, maxLen) {
+      return !(field in data) || isStringInRange(data[field], minLen, maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 160 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidOptionalEmail(data, field) {
+      return !(field in data) ||
+        (data[field] is string &&
+         (data[field].size() == 0 || isValidEmail(data[field])));
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 200 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidOptionalUrl(data, field) {
+      return !(field in data) ||
+        (data[field] is string &&
+         (data[field].size() == 0 || isValidUrl(data[field])));
+    }
+
+    function isValidSlug(slug) {
+      return slug is string &&
+        slug.size() >= 1 &&
+        slug.size() <= 100 &&
+        slug.matches("^[a-z0-9][a-z0-9-]*$");
+    }
+
+    function isValidRefCode(code) {
+      return code is string &&
+        code.size() >= 4 &&
+        code.size() <= 40 &&
+        code.matches("^[A-Z0-9-]+$");
+    }
+
+    function isValidId(val) {
+      return isStringInRange(val, 1, 128) || (val is int && val > 0);
+    }
+
+    function isValidOptionalId(data, field) {
+      return !(field in data) || data[field] == null || isValidId(data[field]);
+    }
+
+    function isValidOptionalIntId(data, field) {
+      return !(field in data) || (data[field] is int && data[field] > 0);
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // Accepts Firestore native timestamp OR ISO 8601 / SQLite datetime strings
+    // (Note: regex checks format only; prefer native timestamp for logical validation)
+    function isValidDateOrTimestamp(val) {
+      return val is timestamp ||
+        (val is string &&
+         val.size() >= 19 &&
+         val.size() <= 40 &&
+         val.matches("^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}.*Z?$"));
+    }
+
+    function isRecent(time) {
+      return time is timestamp &&
+        time > request.time - duration.value(5, 'm') &&
+        time <= request.time;
+    }
+
+    // Enforces recency for native timestamps on client create/update
+    function isValidNewTimestamp(val) {
+      return (val is timestamp && isRecent(val)) ||
+        (val is string &&
+         val.size() >= 19 &&
+         val.size() <= 40 &&
+         val.matches("^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}.*Z?$"));
+    }
+
+    function isLegalCategory(cat) {
+      return cat in [
+        'Housing & Tenancy',
+        'Workplace & Wages',
+        'Family & Domestic Safety',
+        'Consumer Rights',
+        'Cyber & Online Fraud',
+        'Arrest, Police & Bail',
+        'RTI & Civic Governance',
+        'Senior Citizens & Disability'
+      ];
+    }
+
+    function isValidRequestStatus(status) {
+      return status in [
+        'submitted',
+        'under_review',
+        'assigned',
+        'in_progress',
+        'resolved',
+        'closed'
+      ];
+    }
+
+    function isValidUrgency(urgency) {
+      return urgency in ['urgent', 'high', 'normal'];
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasRequiredFields(data, ['name', 'email', 'created_at']) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'name', 'email', 'role', 'phone', 'city', 'state',
+          'preferred_language', 'token_version', 'created_at'
+        ]) &&
+        (!('id' in data) || isValidId(data.id)) &&
+        isStringInRange(data.name, 2, 120) &&
+        isValidEmail(data.email) &&
+        (!('role' in data) || data.role in ['citizen', 'lawyer', 'admin']) &&
+        isOptionalStringInRange(data, 'phone', 0, 30) &&
+        isOptionalStringInRange(data, 'city', 0, 80) &&
+        isOptionalStringInRange(data, 'state', 0, 80) &&
+        isOptionalStringInRange(data, 'preferred_language', 0, 40) &&
+        (!('token_version' in data) || (data.token_version is int && data.token_version >= 0)) &&
+        isValidDateOrTimestamp(data.created_at);
+    }
+
+    function isValidBookmark(data) {
+      return hasRequiredFields(data, ['guide_id', 'created_at']) &&
+        hasOnlyAllowedFields(data, ['guide_id', 'created_at']) &&
+        ((data.guide_id is int && data.guide_id > 0) || isStringInRange(data.guide_id, 1, 100)) &&
+        isValidDateOrTimestamp(data.created_at);
+    }
+
+    function isValidRightsGuide(data) {
+      return hasRequiredFields(data, [
+          'slug', 'title', 'category', 'summary', 'key_rights', 'action_steps',
+          'documents', 'laws', 'helplines', 'read_minutes', 'is_featured', 'updated_at'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'slug', 'title', 'category', 'summary', 'key_rights', 'action_steps',
+          'documents', 'laws', 'helplines', 'keywords', 'read_minutes', 'is_featured',
+          'created_at', 'updated_at'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isValidSlug(data.slug) &&
+        isStringInRange(data.title, 5, 180) &&
+        isLegalCategory(data.category) &&
+        isStringInRange(data.summary, 15, 800) &&
+        isValidList(data.key_rights, 12) &&
+        isValidList(data.action_steps, 12) &&
+        isValidList(data.documents, 12) &&
+        isValidList(data.laws, 12) &&
+        isValidList(data.helplines, 10) &&
+        isOptionalStringInRange(data, 'keywords', 0, 300) &&
+        (data.read_minutes is int && data.read_minutes >= 1 && data.read_minutes <= 60) &&
+        (data.is_featured is bool) &&
+        (!('created_at' in data) || isValidDateOrTimestamp(data.created_at)) &&
+        isValidDateOrTimestamp(data.updated_at);
+    }
+
+    function isValidLegalClinic(data) {
+      return hasRequiredFields(data, [
+          'name', 'type', 'org_category', 'city', 'state', 'address',
+          'phone', 'hours', 'services', 'languages', 'verified'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'name', 'type', 'org_category', 'city', 'state', 'address',
+          'phone', 'email', 'website', 'hours', 'services', 'languages',
+          'verified', 'created_at'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isStringInRange(data.name, 2, 160) &&
+        isStringInRange(data.type, 2, 80) &&
+        data.org_category in ['legal_aid_center', 'ngo', 'legal_service_org'] &&
+        isStringInRange(data.city, 1, 80) &&
+        isStringInRange(data.state, 1, 80) &&
+        isStringInRange(data.address, 2, 260) &&
+        isStringInRange(data.phone, 3, 40) &&
+        isValidOptionalEmail(data, 'email') &&
+        isValidOptionalUrl(data, 'website') &&
+        isStringInRange(data.hours, 2, 120) &&
+        isValidList(data.services, 15) &&
+        isValidList(data.languages, 15) &&
+        (data.verified is bool) &&
+        (!('created_at' in data) || isValidDateOrTimestamp(data.created_at));
+    }
+
+    function isValidLawyer(data) {
+      return hasRequiredFields(data, [
+          'name', 'bar_id', 'specialty', 'city', 'state', 'experience_years',
+          'languages', 'bio', 'pro_bono_available', 'cases_helped', 'verified'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'user_id', 'name', 'bar_id', 'specialty', 'city', 'state',
+          'experience_years', 'languages', 'bio', 'pro_bono_available',
+          'cases_helped', 'verified', 'created_at'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isValidOptionalId(data, 'user_id') &&
+        isStringInRange(data.name, 2, 120) &&
+        isStringInRange(data.bar_id, 2, 60) &&
+        isStringInRange(data.specialty, 2, 80) &&
+        isStringInRange(data.city, 1, 80) &&
+        isStringInRange(data.state, 1, 80) &&
+        (data.experience_years is int && data.experience_years >= 0 && data.experience_years <= 70) &&
+        isValidList(data.languages, 15) &&
+        isStringInRange(data.bio, 5, 600) &&
+        (data.pro_bono_available is bool) &&
+        (data.cases_helped is int && data.cases_helped >= 0 && data.cases_helped <= 100000) &&
+        (data.verified is bool) &&
+        (!('created_at' in data) || isValidDateOrTimestamp(data.created_at));
+    }
+
+    function isValidDocumentTemplate(data) {
+      return hasRequiredFields(data, [
+          'slug', 'title', 'category', 'description', 'fields', 'body_template'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'slug', 'title', 'category', 'description', 'fields',
+          'body_template', 'created_at'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isValidSlug(data.slug) &&
+        isStringInRange(data.title, 2, 180) &&
+        isStringInRange(data.category, 2, 80) &&
+        isStringInRange(data.description, 5, 1000) &&
+        isValidList(data.fields, 30) &&
+        isStringInRange(data.body_template, 10, 15000) &&
+        (!('created_at' in data) || isValidDateOrTimestamp(data.created_at));
+    }
+
+    function isValidWorkshop(data) {
+      return hasRequiredFields(data, [
+          'title', 'category', 'mode', 'venue', 'city', 'event_date',
+          'event_time', 'host', 'capacity', 'registered_count', 'description'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'title', 'category', 'mode', 'venue', 'city', 'event_date',
+          'event_time', 'host', 'capacity', 'registered_count', 'description',
+          'created_at'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isStringInRange(data.title, 2, 160) &&
+        isStringInRange(data.category, 2, 80) &&
+        data.mode in ['Online', 'In-Person', 'Hybrid'] &&
+        isStringInRange(data.venue, 2, 180) &&
+        isStringInRange(data.city, 1, 80) &&
+        isStringInRange(data.event_date, 4, 30) &&
+        isStringInRange(data.event_time, 2, 40) &&
+        isStringInRange(data.host, 2, 120) &&
+        (data.capacity is int && data.capacity >= 1 && data.capacity <= 5000) &&
+        (data.registered_count is int && data.registered_count >= 0 && data.registered_count <= data.capacity) &&
+        isStringInRange(data.description, 5, 1000) &&
+        (!('created_at' in data) || isValidDateOrTimestamp(data.created_at));
+    }
+
+    function isValidHelpline(data) {
+      return hasRequiredFields(data, [
+          'name', 'number', 'category', 'availability', 'region', 'description'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'name', 'number', 'category', 'availability', 'region', 'description'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isStringInRange(data.name, 2, 160) &&
+        isStringInRange(data.number, 2, 30) &&
+        isStringInRange(data.category, 2, 80) &&
+        isStringInRange(data.availability, 2, 80) &&
+        isStringInRange(data.region, 2, 100) &&
+        isStringInRange(data.description, 5, 600);
+    }
+
+    function isValidAnnouncement(data) {
+      return hasRequiredFields(data, [
+          'title', 'category', 'priority', 'summary', 'published_at'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'title', 'category', 'priority', 'summary',
+          'action_label', 'action_target', 'published_at'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isStringInRange(data.title, 4, 180) &&
+        isStringInRange(data.category, 2, 80) &&
+        data.priority in ['urgent', 'important', 'info'] &&
+        isStringInRange(data.summary, 10, 600) &&
+        isOptionalStringInRange(data, 'action_label', 0, 60) &&
+        isOptionalStringInRange(data, 'action_target', 0, 60) &&
+        isValidDateOrTimestamp(data.published_at);
+    }
+
+    function isValidAwarenessTopic(data) {
+      return hasRequiredFields(data, [
+          'slug', 'group_type', 'badge_label', 'title', 'simple_summary',
+          'everyday_example', 'why_it_matters', 'key_points'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'slug', 'group_type', 'badge_label', 'title', 'simple_summary',
+          'everyday_example', 'why_it_matters', 'key_points'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isValidSlug(data.slug) &&
+        data.group_type in ['fundamental_rights', 'citizens_rights', 'essential_laws'] &&
+        isStringInRange(data.badge_label, 1, 60) &&
+        isStringInRange(data.title, 2, 160) &&
+        isStringInRange(data.simple_summary, 5, 800) &&
+        isStringInRange(data.everyday_example, 5, 600) &&
+        isStringInRange(data.why_it_matters, 5, 500) &&
+        isValidList(data.key_points, 15);
+    }
+
+    function isValidAidRequest(data) {
+      return hasRequiredFields(data, [
+          'ref_code', 'user_id', 'applicant_name', 'applicant_email',
+          'city', 'state', 'category', 'urgency', 'language', 'title',
+          'description', 'eligibility_flag', 'assigned_lawyer_id',
+          'status', 'created_at', 'updated_at'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'ref_code', 'user_id', 'applicant_name', 'applicant_email',
+          'applicant_phone', 'city', 'state', 'category', 'urgency', 'language',
+          'title', 'description', 'eligibility_flag', 'assigned_lawyer_id',
+          'preferred_clinic_id', 'status', 'resolution_note',
+          'created_at', 'updated_at'
+        ]) &&
+        isValidOptionalId(data, 'id') &&
+        isValidRefCode(data.ref_code) &&
+        isValidId(data.user_id) &&
+        isStringInRange(data.applicant_name, 2, 120) &&
+        isValidEmail(data.applicant_email) &&
+        isOptionalStringInRange(data, 'applicant_phone', 0, 30) &&
+        isStringInRange(data.city, 1, 80) &&
+        isStringInRange(data.state, 1, 80) &&
+        isLegalCategory(data.category) &&
+        isValidUrgency(data.urgency) &&
+        isStringInRange(data.language, 2, 40) &&
+        isStringInRange(data.title, 6, 180) &&
+        isStringInRange(data.description, 20, 4000) &&
+        data.eligibility_flag in ['eligible', 'not_eligible', 'not_checked'] &&
+        (data.assigned_lawyer_id == null || isValidId(data.assigned_lawyer_id)) &&
+        isValidOptionalId(data, 'preferred_clinic_id') &&
+        isValidRequestStatus(data.status) &&
+        isOptionalStringInRange(data, 'resolution_note', 0, 1000) &&
+        isValidDateOrTimestamp(data.created_at) &&
+        isValidDateOrTimestamp(data.updated_at);
+    }
+
+    function isValidLawyerStatusTransition(prevStatus, nextStatus) {
+      return (prevStatus != 'closed') && (
+        nextStatus == prevStatus ||
+        (prevStatus == 'submitted' && nextStatus in ['assigned', 'in_progress']) ||
+        (prevStatus == 'under_review' && nextStatus in ['assigned', 'in_progress']) ||
+        (prevStatus == 'assigned' && nextStatus in ['in_progress', 'resolved', 'closed']) ||
+        (prevStatus == 'in_progress' && nextStatus in ['resolved', 'closed']) ||
+        (prevStatus == 'resolved' && nextStatus == 'closed')
+      );
+    }
+
+    function canAccessParentRequest(requestId) {
+      let parentPath = /databases/$(database)/documents/aid_requests/$(requestId);
+      return isAuthenticated() &&
+        exists(parentPath) &&
+        (
+          isAdmin() ||
+          get(parentPath).data.user_id == request.auth.uid ||
+          (isLawyer() && get(parentPath).data.assigned_lawyer_id == request.auth.uid)
+        );
+    }
+
+    function isValidCaseMessage(data, requestId) {
+      return hasRequiredFields(data, [
+          'request_id', 'sender_id', 'sender_name', 'sender_role', 'body', 'created_at'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'request_id', 'sender_id', 'sender_name', 'sender_role', 'body', 'created_at'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isValidId(data.request_id) &&
+        string(data.request_id) == requestId &&
+        isStringInRange(data.sender_id, 1, 128) &&
+        data.sender_id == request.auth.uid &&
+        // sender_name is length/type bounded; prefer fetching display name server-side if strict anti-spoofing is needed
+        isStringInRange(data.sender_name, 1, 120) &&
+        (
+          (isAdmin() && data.sender_role == 'admin') ||
+          (isLawyer() && data.sender_role == 'lawyer') ||
+          (isCitizen() && data.sender_role == 'citizen')
+        ) &&
+        isStringInRange(data.body, 2, 2000) &&
+        isValidNewTimestamp(data.created_at);
+    }
+
+    function isValidEligibilityCheck(data) {
+      return hasRequiredFields(data, [
+          'user_id', 'annual_income', 'category_flags', 'issue_category',
+          'is_eligible', 'reasons', 'created_at'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'user_id', 'annual_income', 'category_flags', 'issue_category',
+          'is_eligible', 'reasons', 'created_at'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isStringInRange(data.user_id, 1, 128) &&
+        (data.annual_income is int && data.annual_income >= 0 && data.annual_income <= 1000000000) &&
+        isValidList(data.category_flags, 8) &&
+        data.category_flags.hasOnly([
+          'woman_or_child',
+          'sc_st',
+          'person_with_disability',
+          'industrial_workman',
+          'victim_disaster_trafficking',
+          'in_custody',
+          'senior_citizen',
+          'bpl_card'
+        ]) &&
+        isStringInRange(data.issue_category, 2, 80) &&
+        (data.is_eligible is bool) &&
+        isValidList(data.reasons, 15) &&
+        isValidNewTimestamp(data.created_at);
+    }
+
+    function isValidWorkshopRegistration(data) {
+      return hasRequiredFields(data, [
+          'workshop_id', 'user_id', 'attendee_name', 'attendee_email', 'created_at'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'workshop_id', 'user_id', 'attendee_name', 'attendee_email', 'created_at'
+        ]) &&
+        isValidOptionalIntId(data, 'id') &&
+        isValidId(data.workshop_id) &&
+        exists(/databases/$(database)/documents/workshops/$(string(data.workshop_id))) &&
+        isStringInRange(data.user_id, 1, 128) &&
+        isStringInRange(data.attendee_name, 2, 100) &&
+        isValidEmail(data.attendee_email) &&
+        isValidNewTimestamp(data.created_at);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Users (PII — owner or admin read only; no client role/credential writes)
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+
+      allow create: if isValidUser(request.resource.data) &&
+        !request.resource.data.keys().hasAny(['token_version', 'password_hash', 'password_salt']) &&
+        isValidNewTimestamp(request.resource.data.created_at) &&
+        (
+          (isOwner(userId) &&
+            !('role' in request.resource.data) &&
+            (!('id' in request.resource.data) || request.resource.data.id == userId) &&
+            (!('email' in request.auth.token) ||
+             !(request.auth.token.email is string) ||
+             request.resource.data.email.lower() == request.auth.token.email.lower())) ||
+          isAdmin()
+        );
+
+      allow update: if isValidUser(request.resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['token_version', 'password_hash', 'password_salt']) &&
+        areImmutableFieldsUnchanged(['id', 'created_at']) &&
+        (
+          (isOwner(userId) &&
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['name', 'phone', 'city', 'state', 'preferred_language'])) ||
+          (isAdmin() &&
+            (userId != request.auth.uid ||
+             !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])))
+        );
+
+      allow delete: if isAdmin() && userId != request.auth.uid;
+
+      // User bookmarks subcollection — strictly owner-only
+      match /bookmarks/{guideId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidBookmark(request.resource.data) &&
+          isValidNewTimestamp(request.resource.data.created_at);
+        allow update: if isOwner(userId) &&
+          isValidBookmark(request.resource.data) &&
+          areImmutableFieldsUnchanged(['guide_id', 'created_at']);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // 2. Public Read-Only Reference Collections (Admin write with strict schema checks)
+    match /rights_guides/{guideId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidRightsGuide(request.resource.data);
+      allow update: if isAdmin() && isValidRightsGuide(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isAdmin();
+    }
+
+    match /legal_clinics/{clinicId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidLegalClinic(request.resource.data);
+      allow update: if isAdmin() && isValidLegalClinic(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isAdmin();
+    }
+
+    match /lawyers/{lawyerId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidLawyer(request.resource.data);
+      allow update: if isAdmin() && isValidLawyer(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isAdmin();
+    }
+
+    match /document_templates/{templateId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidDocumentTemplate(request.resource.data);
+      allow update: if isAdmin() && isValidDocumentTemplate(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isAdmin();
+    }
+
+    match /workshops/{workshopId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidWorkshop(request.resource.data);
+      allow update: if isAdmin() && isValidWorkshop(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isAdmin();
+    }
+
+    match /helplines/{helplineId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidHelpline(request.resource.data);
+      allow update: if isAdmin() && isValidHelpline(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    match /announcements/{announcementId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidAnnouncement(request.resource.data);
+      allow update: if isAdmin() && isValidAnnouncement(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'published_at']);
+      allow delete: if isAdmin();
+    }
+
+    match /awareness_topics/{topicId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidAwarenessTopic(request.resource.data);
+      allow update: if isAdmin() && isValidAwarenessTopic(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    // 3. Legal Aid Requests & Case Messages
+    match /aid_requests/{requestId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() ||
+        resource.data.user_id == request.auth.uid ||
+        (isLawyer() && resource.data.assigned_lawyer_id == request.auth.uid) ||
+        (isLawyer() &&
+          resource.data.assigned_lawyer_id == null &&
+          resource.data.status in ['submitted', 'under_review'])
+      );
+
+      allow create: if isCitizen() &&
+        isValidAidRequest(request.resource.data) &&
+        request.resource.data.user_id == request.auth.uid &&
+        request.resource.data.status == 'submitted' &&
+        request.resource.data.assigned_lawyer_id == null &&
+        (!('resolution_note' in request.resource.data) || request.resource.data.resolution_note == '') &&
+        isValidNewTimestamp(request.resource.data.created_at) &&
+        isValidNewTimestamp(request.resource.data.updated_at);
+
+      allow update: if isValidAidRequest(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'ref_code', 'user_id', 'created_at']) &&
+        isValidNewTimestamp(request.resource.data.updated_at) &&
+        (
+          isAdmin() ||
+          (isLawyer() &&
+            resource.data.assigned_lawyer_id == request.auth.uid &&
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'resolution_note', 'updated_at']) &&
+            isValidLawyerStatusTransition(resource.data.status, request.resource.data.status)) ||
+          (isAuthenticated() &&
+            resource.data.user_id == request.auth.uid &&
+            resource.data.status != 'closed' &&
+            request.resource.data.status == 'closed' &&
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'updated_at']))
+        );
+
+      allow delete: if isAdmin() || (
+        isAuthenticated() &&
+        resource.data.user_id == request.auth.uid &&
+        resource.data.status == 'submitted'
+      );
+
+      // Immutable case message thread
+      match /messages/{messageId} {
+        allow read: if canAccessParentRequest(requestId);
+        allow create: if canAccessParentRequest(requestId) &&
+          isValidCaseMessage(request.resource.data, requestId);
+        allow update, delete: if false;
+      }
+    }
+
+    // 4. Eligibility Checks (immutable audit records; owner/admin read)
+    match /eligibility_checks/{checkId} {
+      allow read: if isAuthenticated() && (
+        resource.data.user_id == request.auth.uid || isAdmin()
+      );
+      allow create: if isAuthenticated() &&
+        isValidEligibilityCheck(request.resource.data) &&
+        request.resource.data.user_id == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // 5. Workshop Registrations (PII protected; owner/admin read & delete)
+    match /workshop_registrations/{regId} {
+      allow read: if isAuthenticated() && (
+        resource.data.user_id == request.auth.uid || isAdmin()
+      );
+      allow create: if isAuthenticated() &&
+        isValidWorkshopRegistration(request.resource.data) &&
+        request.resource.data.user_id == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAuthenticated() && (
+        resource.data.user_id == request.auth.uid || isAdmin()
+      );
+    }
+
+    // 6. Password Resets — strictly backend Admin SDK only
+    match /password_resets/{resetId} {
+      allow read, write: if false;
+    }
+
+    // 7. Default Deny Fallback
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

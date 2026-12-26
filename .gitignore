@@ -6,5 +6,8 @@ backend/data/*.db-shm
 backend/uploads/*
 !backend/uploads/.gitkeep
 .env
+*service-account*.json
+firebase-debug.log
+firestore-debug.log
 *.log
 Common-Template/
