@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { safeJsonParse } from '../db.js';
+import { broadcastNotification } from '../notifications.js';
+import { syncCoreDomainTables } from '../seed.js';
 import {
   LEGAL_CATEGORIES,
   cleanString,
@@ -16,6 +18,25 @@ const ALLOWED_ANN_PRIORITIES = ['urgent', 'important', 'info'];
 export function createAdminRouter(db, authMw) {
   const router = Router();
   router.use(authMw.requireRole('admin'));
+
+  const recordAudit = (req, action, targetType, targetId, summary) => {
+    try {
+      db.prepare(
+        `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, target_type, target_id, summary)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        req.user?.id || null,
+        req.user?.name || 'Admin',
+        req.user?.role || 'admin',
+        action,
+        targetType,
+        String(targetId ?? ''),
+        summary
+      );
+    } catch {
+      // non-fatal audit write
+    }
+  };
 
   // ==================== OVERVIEW ====================
   router.get('/overview', (_req, res) => {
@@ -112,6 +133,12 @@ export function createAdminRouter(db, authMw) {
     const updated = db
       .prepare('SELECT id, name, email, role, phone, city, state, preferred_language, created_at FROM users WHERE id = ?')
       .get(id);
+    if (updated.role !== 'admin') {
+      db.prepare('DELETE FROM administrators WHERE user_id = ?').run(id);
+    } else {
+      syncCoreDomainTables(db);
+    }
+    recordAudit(req, 'user.updated', 'user', id, `Updated ${updated.email} (role: ${updated.role})`);
     res.json({ user: updated });
   });
 
@@ -121,8 +148,10 @@ export function createAdminRouter(db, authMw) {
     if (id === req.user.id) {
       return res.status(400).json({ error: 'You cannot delete your own administrator account.' });
     }
+    const target = db.prepare('SELECT email FROM users WHERE id = ?').get(id);
     const info = db.prepare('DELETE FROM users WHERE id = ?').run(id);
     if (info.changes === 0) return res.status(404).json({ error: 'User not found.' });
+    recordAudit(req, 'user.deleted', 'user', id, `Deleted account ${target?.email || `#${id}`}`);
     res.json({ deleted: true, id });
   });
 
@@ -173,6 +202,16 @@ export function createAdminRouter(db, authMw) {
       );
 
     const row = db.prepare('SELECT * FROM rights_guides WHERE id = ?').get(result.lastInsertRowid);
+    syncCoreDomainTables(db);
+    recordAudit(req, 'guide.created', 'rights_guide', row.id, `Published rights guide "${row.title}"`);
+    broadcastNotification(db, {
+      type: 'legal_awareness',
+      title: `New Legal Guide: ${row.title}`,
+      body: row.summary,
+      targetPage: 'rights',
+      targetId: row.slug,
+      excludeUserId: req.user.id,
+    });
     res.status(201).json({ guide: formatGuide(row) });
   });
 
@@ -211,6 +250,7 @@ export function createAdminRouter(db, authMw) {
     );
 
     const updated = db.prepare('SELECT * FROM rights_guides WHERE id = ?').get(id);
+    recordAudit(req, 'guide.updated', 'rights_guide', id, `Updated rights guide "${updated.title}"`);
     res.json({ guide: formatGuide(updated) });
   });
 
@@ -219,6 +259,8 @@ export function createAdminRouter(db, authMw) {
     if (!id) return res.status(400).json({ error: 'Invalid guide ID.' });
     const info = db.prepare('DELETE FROM rights_guides WHERE id = ?').run(id);
     if (info.changes === 0) return res.status(404).json({ error: 'Guide not found.' });
+    db.prepare('DELETE FROM legal_resources WHERE resource_key = ?').run(`guide:${id}`);
+    recordAudit(req, 'guide.deleted', 'rights_guide', id, `Deleted rights guide #${id}`);
     res.json({ deleted: true, id });
   });
 
@@ -258,6 +300,8 @@ export function createAdminRouter(db, authMw) {
       .run(name, type, orgCategory, city, state, address, phone, email, website, hours, JSON.stringify(services), JSON.stringify(languages));
 
     const clinic = db.prepare('SELECT * FROM legal_clinics WHERE id = ?').get(result.lastInsertRowid);
+    syncCoreDomainTables(db);
+    recordAudit(req, 'clinic.created', 'legal_clinic', clinic.id, `Added organisation "${clinic.name}" (${clinic.city})`);
     res.status(201).json({ clinic: formatClinic(clinic) });
   });
 
@@ -293,6 +337,7 @@ export function createAdminRouter(db, authMw) {
     ).run(name, type, orgCategory, city, state, address, phone, email, website, hours, servicesJson, languagesJson, verified, id);
 
     const updated = db.prepare('SELECT * FROM legal_clinics WHERE id = ?').get(id);
+    recordAudit(req, 'clinic.updated', 'legal_clinic', id, `Updated organisation "${updated.name}"`);
     res.json({ clinic: formatClinic(updated) });
   });
 
@@ -301,6 +346,8 @@ export function createAdminRouter(db, authMw) {
     if (!id) return res.status(400).json({ error: 'Invalid organisation ID.' });
     const info = db.prepare('DELETE FROM legal_clinics WHERE id = ?').run(id);
     if (info.changes === 0) return res.status(404).json({ error: 'Organisation not found.' });
+    db.prepare('DELETE FROM legal_resources WHERE resource_key = ?').run(`clinic:${id}`);
+    recordAudit(req, 'clinic.deleted', 'legal_clinic', id, `Deleted organisation #${id}`);
     res.json({ deleted: true, id });
   });
 
@@ -357,6 +404,7 @@ export function createAdminRouter(db, authMw) {
     ).run(name, specialty, city, state, bio, proBono, verified, id);
 
     const updated = db.prepare('SELECT * FROM lawyers WHERE id = ?').get(id);
+    recordAudit(req, 'lawyer.updated', 'lawyer', id, `Updated advocate "${updated.name}"`);
     res.json({ lawyer: formatLawyer(updated) });
   });
 
@@ -414,6 +462,7 @@ export function createAdminRouter(db, authMw) {
     ).run(title, venue, eventDate, eventTime, capacity, description, id);
 
     const updated = db.prepare('SELECT * FROM workshops WHERE id = ?').get(id);
+    recordAudit(req, 'workshop.updated', 'workshop', id, `Updated workshop "${updated.title}"`);
     res.json({ workshop: updated });
   });
 
@@ -451,7 +500,42 @@ export function createAdminRouter(db, authMw) {
       .run(title, category, priority, summary, actionLabel, actionTarget);
 
     const announcement = db.prepare('SELECT * FROM announcements WHERE id = ?').get(result.lastInsertRowid);
+    recordAudit(req, 'announcement.created', 'announcement', announcement.id, `Published update "${announcement.title}"`);
+    broadcastNotification(db, {
+      type: 'legal_awareness',
+      title: announcement.title,
+      body: announcement.summary,
+      targetPage: announcement.action_target || 'dashboard',
+      targetId: '',
+      excludeUserId: req.user.id,
+    });
     res.status(201).json({ announcement });
+  });
+
+  router.patch('/announcements/:id', (req, res) => {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid announcement ID.' });
+    const existing = db.prepare('SELECT * FROM announcements WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ error: 'Announcement not found.' });
+
+    const title = req.body?.title !== undefined ? cleanString(req.body.title, 180) : existing.title;
+    const category = req.body?.category !== undefined ? cleanString(req.body.category, 80) : existing.category;
+    const priority = ALLOWED_ANN_PRIORITIES.includes(req.body?.priority) ? req.body.priority : existing.priority;
+    const summary = req.body?.summary !== undefined ? cleanString(req.body.summary, 600) : existing.summary;
+    const actionLabel = req.body?.action_label !== undefined ? cleanString(req.body.action_label, 60) : existing.action_label;
+    const actionTarget = req.body?.action_target !== undefined ? cleanString(req.body.action_target, 40) : existing.action_target;
+
+    if (title.length < 4 || summary.length < 10) {
+      return res.status(400).json({ error: 'Title and summary are required.' });
+    }
+
+    db.prepare(
+      `UPDATE announcements SET title = ?, category = ?, priority = ?, summary = ?, action_label = ?, action_target = ? WHERE id = ?`
+    ).run(title, category, priority, summary, actionLabel, actionTarget, id);
+
+    const updated = db.prepare('SELECT * FROM announcements WHERE id = ?').get(id);
+    recordAudit(req, 'announcement.updated', 'announcement', id, `Updated announcement "${updated.title}"`);
+    res.json({ announcement: updated });
   });
 
   router.delete('/announcements/:id', (req, res) => {
@@ -459,6 +543,7 @@ export function createAdminRouter(db, authMw) {
     if (!id) return res.status(400).json({ error: 'Invalid announcement ID.' });
     const info = db.prepare('DELETE FROM announcements WHERE id = ?').run(id);
     if (info.changes === 0) return res.status(404).json({ error: 'Announcement not found.' });
+    recordAudit(req, 'announcement.deleted', 'announcement', id, `Deleted announcement #${id}`);
     res.json({ deleted: true, id });
   });
 
@@ -489,7 +574,39 @@ export function createAdminRouter(db, authMw) {
       .run(slug, groupType, badgeLabel || 'Citizen Right', title, simpleSummary, everydayExample, whyItMatters, JSON.stringify(keyPoints));
 
     const row = db.prepare('SELECT * FROM awareness_topics WHERE id = ?').get(result.lastInsertRowid);
+    recordAudit(req, 'awareness.created', 'awareness_topic', row.id, `Added awareness topic "${row.title}"`);
+    broadcastNotification(db, {
+      type: 'legal_awareness',
+      title: `New Awareness Topic: ${row.title}`,
+      body: row.simple_summary,
+      targetPage: 'rights',
+      targetId: '',
+      excludeUserId: req.user.id,
+    });
     res.status(201).json({ topic: { ...row, key_points: safeJsonParse(row.key_points_json, []) } });
+  });
+
+  router.patch('/awareness/:id', (req, res) => {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid awareness topic ID.' });
+    const existing = db.prepare('SELECT * FROM awareness_topics WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ error: 'Awareness topic not found.' });
+
+    const groupType = ALLOWED_AWARENESS_GROUPS.includes(req.body?.group_type) ? req.body.group_type : existing.group_type;
+    const badgeLabel = req.body?.badge_label !== undefined ? cleanString(req.body.badge_label, 50) : existing.badge_label;
+    const title = req.body?.title !== undefined ? cleanString(req.body.title, 160) : existing.title;
+    const simpleSummary = req.body?.simple_summary !== undefined ? cleanString(req.body.simple_summary, 600) : existing.simple_summary;
+    const everydayExample = req.body?.everyday_example !== undefined ? cleanString(req.body.everyday_example, 500) : existing.everyday_example;
+    const whyItMatters = req.body?.why_it_matters !== undefined ? cleanString(req.body.why_it_matters, 400) : existing.why_it_matters;
+    const keyPointsJson = req.body?.key_points !== undefined ? JSON.stringify(validateStringArray(req.body.key_points, 10, 300)) : existing.key_points_json;
+
+    db.prepare(
+      `UPDATE awareness_topics SET group_type = ?, badge_label = ?, title = ?, simple_summary = ?, everyday_example = ?, why_it_matters = ?, key_points_json = ? WHERE id = ?`
+    ).run(groupType, badgeLabel, title, simpleSummary, everydayExample, whyItMatters, keyPointsJson, id);
+
+    const updated = db.prepare('SELECT * FROM awareness_topics WHERE id = ?').get(id);
+    recordAudit(req, 'awareness.updated', 'awareness_topic', id, `Updated awareness topic "${updated.title}"`);
+    res.json({ topic: { ...updated, key_points: safeJsonParse(updated.key_points_json, []) } });
   });
 
   router.delete('/awareness/:id', (req, res) => {
@@ -497,7 +614,121 @@ export function createAdminRouter(db, authMw) {
     if (!id) return res.status(400).json({ error: 'Invalid awareness topic ID.' });
     const info = db.prepare('DELETE FROM awareness_topics WHERE id = ?').run(id);
     if (info.changes === 0) return res.status(404).json({ error: 'Awareness topic not found.' });
+    recordAudit(req, 'awareness.deleted', 'awareness_topic', id, `Deleted awareness topic #${id}`);
     res.json({ deleted: true, id });
+  });
+
+  // ==================== APPLICATION ACTIVITIES & AUDIT LOG ====================
+  router.get('/activities', (req, res) => {
+    const typeFilter = cleanString(req.query.type, 40) || 'all';
+    const limit = Math.min(100, Math.max(5, Number(req.query.limit) || 40));
+
+    const items = [];
+
+    if (typeFilter === 'all' || typeFilter === 'admin') {
+      const audits = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC, id DESC LIMIT 25').all();
+      for (const a of audits) {
+        items.push({
+          id: `audit-${a.id}`,
+          type: 'admin',
+          badge: a.action,
+          actor: a.actor_name,
+          title: a.summary,
+          meta: `${a.target_type}${a.target_id ? ` #${a.target_id}` : ''}`,
+          timestamp: a.created_at,
+        });
+      }
+    }
+
+    if (typeFilter === 'all' || typeFilter === 'request') {
+      const reqs = db.prepare('SELECT id, ref_code, applicant_name, title, category, urgency, status, updated_at FROM aid_requests ORDER BY updated_at DESC LIMIT 20').all();
+      for (const r of reqs) {
+        items.push({
+          id: `req-${r.id}`,
+          type: 'request',
+          badge: r.status,
+          actor: r.applicant_name,
+          title: `${r.ref_code}: ${r.title}`,
+          meta: `${r.category} · ${r.urgency} urgency`,
+          timestamp: r.updated_at,
+        });
+      }
+    }
+
+    if (typeFilter === 'all' || typeFilter === 'user') {
+      const us = db.prepare('SELECT id, name, email, role, city, created_at FROM users ORDER BY created_at DESC, id DESC LIMIT 15').all();
+      for (const u of us) {
+        items.push({
+          id: `usr-${u.id}`,
+          type: 'user',
+          badge: u.role,
+          actor: u.name,
+          title: `Account registered: ${u.email}`,
+          meta: u.city ? `Location: ${u.city}` : 'Registered user',
+          timestamp: u.created_at,
+        });
+      }
+    }
+
+    if (typeFilter === 'all' || typeFilter === 'message') {
+      const msgs = db
+        .prepare(
+          `SELECT m.id, m.sender_name, m.sender_role, m.body, m.created_at, r.ref_code
+           FROM case_messages m JOIN aid_requests r ON r.id = m.request_id
+           ORDER BY m.created_at DESC, m.id DESC LIMIT 15`
+        )
+        .all();
+      for (const m of msgs) {
+        items.push({
+          id: `msg-${m.id}`,
+          type: 'message',
+          badge: m.sender_role,
+          actor: m.sender_name,
+          title: `Message on ${m.ref_code}`,
+          meta: m.body.slice(0, 95) + (m.body.length > 95 ? '…' : ''),
+          timestamp: m.created_at,
+        });
+      }
+    }
+
+    if (typeFilter === 'all' || typeFilter === 'eligibility') {
+      const checks = db.prepare('SELECT id, issue_category, annual_income, is_eligible, created_at FROM eligibility_checks ORDER BY created_at DESC LIMIT 10').all();
+      for (const c of checks) {
+        items.push({
+          id: `elig-${c.id}`,
+          type: 'eligibility',
+          badge: c.is_eligible ? 'eligible' : 'verify',
+          actor: 'Citizen self-check',
+          title: `Eligibility check: ${c.issue_category}`,
+          meta: `Declared income: ₹${Number(c.annual_income || 0).toLocaleString('en-IN')}`,
+          timestamp: c.created_at,
+        });
+      }
+    }
+
+    if (typeFilter === 'all' || typeFilter === 'workshop') {
+      const regs = db
+        .prepare(
+          `SELECT wr.id, wr.attendee_name, wr.created_at, w.title AS workshop_title
+           FROM workshop_registrations wr JOIN workshops w ON w.id = wr.workshop_id
+           ORDER BY wr.created_at DESC LIMIT 10`
+        )
+        .all();
+      for (const r of regs) {
+        items.push({
+          id: `ws-${r.id}`,
+          type: 'workshop',
+          badge: 'rsvp',
+          actor: r.attendee_name,
+          title: `Workshop RSVP: ${r.workshop_title}`,
+          meta: 'Seat reserved',
+          timestamp: r.created_at,
+        });
+      }
+    }
+
+    items.sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+    res.json({ activities: items.slice(0, limit), total: items.length });
   });
 
   return router;

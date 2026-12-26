@@ -37,7 +37,7 @@ export const config = {
   tokenTtlSeconds: 60 * 60 * 24 * 7, // 7 days
   allowedOrigins: (
     process.env.ALLOWED_ORIGINS ||
-    'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4000,http://127.0.0.1:4000'
+    'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4000,http://127.0.0.1:4000,http://localhost,https://localhost,capacitor://localhost,http://10.110.80.234:4000'
   )
     .split(',')
     .map((s) => s.trim())

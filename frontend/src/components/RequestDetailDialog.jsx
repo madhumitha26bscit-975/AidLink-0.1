@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, Paperclip, Send, Upload, X } from 'lucide-react';
 import { apiRequest, downloadAttachment } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { StatusBadge, UrgencyBadge } from './StatusBadge.jsx';
-
-const TIMELINE_ORDER = ['submitted', 'under_review', 'assigned', 'in_progress', 'resolved'];
+import { StageTracker, StatusBadge, UrgencyBadge } from './StatusBadge.jsx';
 
 export default function RequestDetailDialog({ requestId, lawyers = [], onClose, onUpdated, notify }) {
   const { user } = useAuth();
@@ -116,8 +114,6 @@ export default function RequestDetailDialog({ requestId, lawyers = [], onClose, 
     }
   };
 
-  const currentIdx = detail ? TIMELINE_ORDER.indexOf(detail.status) : -1;
-
   return (
     <dialog
       ref={dialogRef}
@@ -136,7 +132,7 @@ export default function RequestDetailDialog({ requestId, lawyers = [], onClose, 
                 <span className="badge badge-navy" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {detail.ref_code}
                 </span>
-                <StatusBadge status={detail.status} />
+                <StatusBadge status={detail.status} showDetail />
                 <UrgencyBadge urgency={detail.urgency} />
               </>
             )}
@@ -155,21 +151,7 @@ export default function RequestDetailDialog({ requestId, lawyers = [], onClose, 
           <p className="field-hint">Fetching case record from database...</p>
         ) : detail ? (
           <>
-            <div className="timeline" aria-label="Case progress">
-              {TIMELINE_ORDER.map((step, i) => {
-                const isDone = currentIdx > i || detail.status === 'resolved';
-                const isCurrent = detail.status === step && detail.status !== 'resolved';
-                return (
-                  <span
-                    key={step}
-                    className={`timeline-step${isDone ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`}
-                  >
-                    {step.replace('_', ' ')}
-                  </span>
-                );
-              })}
-              {detail.status === 'closed' && <span className="timeline-step is-current">closed</span>}
-            </div>
+            <StageTracker status={detail.status} />
 
             <div className="form-grid-2" style={{ background: 'var(--surface-muted)', padding: 14, borderRadius: 'var(--radius-sm)', border: '1px solid var(--line)', fontSize: '0.88rem' }}>
               <div>

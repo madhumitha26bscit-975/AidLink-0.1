@@ -9,8 +9,10 @@ import { createAuthRouter } from './routes/auth.js';
 import { createDashboardRouter } from './routes/dashboard.js';
 import { createDirectoryRouter } from './routes/directory.js';
 import { createEligibilityRouter } from './routes/eligibility.js';
+import { createFeedbackRouter } from './routes/feedback.js';
 import { createFirebaseRouter } from './routes/firebase.js';
 import { createGuidesRouter } from './routes/guides.js';
+import { createNotificationsRouter } from './routes/notifications.js';
 import { createRequestsRouter } from './routes/requests.js';
 import { createTemplatesRouter } from './routes/templates.js';
 import { createTriageRouter } from './routes/triage.js';
@@ -26,6 +28,7 @@ export function createApp(db, config) {
     helmet({
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
+      referrerPolicy: { policy: 'no-referrer' },
     })
   );
 
@@ -40,7 +43,7 @@ export function createApp(db, config) {
     })
   );
 
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '512kb' }));
 
   // Health & metadata
   app.get('/api/health', (_req, res) => {
@@ -65,6 +68,8 @@ export function createApp(db, config) {
   app.use('/api/workshops', createWorkshopsRouter(db, authMw));
   app.use('/api/triage', createTriageRouter(db));
   app.use('/api/firebase', createFirebaseRouter(db, authMw));
+  app.use('/api/notifications', createNotificationsRouter(db, authMw));
+  app.use('/api/feedback', createFeedbackRouter(db, authMw));
   app.use('/api/admin', createAdminRouter(db, authMw));
 
   // Unknown API routes -> JSON 404

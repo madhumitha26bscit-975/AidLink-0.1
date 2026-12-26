@@ -25,7 +25,7 @@ const CATEGORIES = [
   'Senior Citizens & Disability',
 ];
 
-export default function EligibilityPage({ onRequestAid, onNavigate }) {
+export default function EligibilityPage({ onRequestAid, onNavigate, notify }) {
   const { user } = useAuth();
   const [annualIncome, setAnnualIncome] = useState('180000');
   const [issueCategory, setIssueCategory] = useState('Housing & Tenancy');
@@ -65,7 +65,10 @@ export default function EligibilityPage({ onRequestAid, onNavigate }) {
         }),
       });
       setResult(data);
+      notify?.('Eligibility check completed and saved.', 'success');
       loadHistory();
+    } catch (err) {
+      notify?.(err.message || 'Could not evaluate eligibility right now.', 'error');
     } finally {
       setBusy(false);
     }

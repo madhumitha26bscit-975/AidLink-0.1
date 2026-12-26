@@ -4,12 +4,15 @@ import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { safeJsonParse } from '../db.js';
+import { createNotification, notifyAdmins } from '../notifications.js';
 import {
   LEGAL_CATEGORIES,
   REQUEST_STATUSES,
+  STAGE_TO_STATUSES,
   URGENCY_LEVELS,
   cleanString,
   isValidEmail,
+  mapStatusToStage,
   parsePositiveInt,
 } from '../validators.js';
 
@@ -46,6 +49,7 @@ function hydrateRequest(db, row, includeDetails = false) {
 
   const base = {
     ...row,
+    ...mapStatusToStage(row.status),
     assigned_lawyer: lawyer || null,
     preferred_clinic: clinic || null,
   };
@@ -104,8 +108,17 @@ export function createRequestsRouter(db, config, authMw) {
     },
   });
 
-  // Public case submission (works signed-in OR anonymous)
-  router.post('/', authMw.optionalAuth, (req, res) => {
+  // Public case submission (works signed-in OR anonymous; supports JSON or multipart with optional evidence file)
+  router.post('/', authMw.optionalAuth, (req, res, next) => {
+    const ct = String(req.headers['content-type'] || '');
+    if (ct.includes('multipart/form-data')) {
+      return upload.single('file')(req, res, (err) => {
+        if (err) return res.status(400).json({ error: err.message });
+        next();
+      });
+    }
+    next();
+  }, (req, res) => {
     const applicantName = cleanString(req.body?.applicant_name || req.user?.name || '', 120);
     const applicantEmail = cleanString(req.body?.applicant_email || req.user?.email || '', 160).toLowerCase();
     const applicantPhone = cleanString(req.body?.applicant_phone || req.user?.phone || '', 30);
@@ -178,6 +191,15 @@ export function createRequestsRouter(db, config, authMw) {
 
     const requestId = result.lastInsertRowid;
 
+    // Optional initial evidence attachment submitted with intake form
+    if (req.file) {
+      const safeOriginal = cleanString(path.basename(req.file.originalname), 140) || 'evidence';
+      db.prepare(
+        `INSERT INTO case_attachments (request_id, original_name, stored_name, mime_type, size_bytes, uploaded_by_id)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(requestId, safeOriginal, req.file.filename, req.file.mimetype, req.file.size, req.user ? req.user.id : null);
+    }
+
     // Initial system/intake message
     const initialMsg = validLawyer
       ? `Intake received (${refCode}). Preferred counsel noted: ${validLawyer.name}. A legal aid coordinator will review shortly.`
@@ -187,7 +209,40 @@ export function createRequestsRouter(db, config, authMw) {
        VALUES (?, NULL, 'AidLink Intake Desk', 'system', ?)`
     ).run(requestId, initialMsg);
 
+    // Real-time in-app notifications for citizen & admins
+    if (req.user) {
+      createNotification(db, {
+        userId: req.user.id,
+        type: 'request_update',
+        title: `Request ${refCode} received (Pending)`,
+        body: `Your request "${title}" is saved and awaiting legal aid review.`,
+        targetPage: 'cases',
+        targetId: requestId,
+      });
+    }
+    notifyAdmins(db, {
+      type: 'request_update',
+      title: `New ${urgency} request: ${refCode}`,
+      body: `${applicantName} submitted "${title}" (${category}, ${city}).`,
+      targetPage: 'admin',
+      targetId: requestId,
+    });
+
     const created = db.prepare('SELECT * FROM aid_requests WHERE id = ?').get(requestId);
+    const createdStage = mapStatusToStage(created.status).status_stage;
+    db.prepare(
+      `INSERT INTO assistance_requests (
+        ref_code, user_id, applicant_name, applicant_email, applicant_phone, city, state,
+        category, urgency, title, description, status, tracking_stage,
+        assigned_lawyer_id, preferred_clinic_id, resolution_note, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(ref_code) DO UPDATE SET status = excluded.status, tracking_stage = excluded.tracking_stage, updated_at = excluded.updated_at`
+    ).run(
+      created.ref_code, created.user_id, created.applicant_name, created.applicant_email, created.applicant_phone || '',
+      created.city, created.state, created.category, created.urgency, created.title, created.description,
+      created.status, createdStage, created.assigned_lawyer_id, created.preferred_clinic_id,
+      created.resolution_note || '', created.created_at, created.updated_at
+    );
     res.status(201).json({
       message: 'Your legal aid request has been submitted.',
       request: hydrateRequest(db, created, true),
@@ -217,6 +272,7 @@ export function createRequestsRouter(db, config, authMw) {
         category: row.category,
         urgency: row.urgency,
         status: row.status,
+        ...mapStatusToStage(row.status),
         city: row.city,
         state: row.state,
         resolution_note: row.resolution_note,
@@ -230,6 +286,7 @@ export function createRequestsRouter(db, config, authMw) {
   // List cases for signed-in user (citizen sees own, lawyer sees assigned + open queue, admin sees all)
   router.get('/', authMw.requireAuth, (req, res) => {
     const status = cleanString(req.query.status, 40);
+    const stage = cleanString(req.query.stage, 20).toLowerCase();
     const urgency = cleanString(req.query.urgency, 20);
     const category = cleanString(req.query.category, 80);
     const q = cleanString(req.query.q, 100).toLowerCase();
@@ -277,6 +334,18 @@ export function createRequestsRouter(db, config, authMw) {
     if (status && status !== 'all' && req.user.role !== 'admin') {
       rows = rows.filter((r) => r.status === status);
     }
+
+    // Compute user-scoped 3-stage counts before applying stage filter
+    const stage_counts = {
+      all: rows.length,
+      pending: rows.filter((r) => STAGE_TO_STATUSES.pending.includes(r.status)).length,
+      in_progress: rows.filter((r) => STAGE_TO_STATUSES.in_progress.includes(r.status)).length,
+      completed: rows.filter((r) => STAGE_TO_STATUSES.completed.includes(r.status)).length,
+    };
+
+    if (stage && stage !== 'all' && STAGE_TO_STATUSES[stage]) {
+      rows = rows.filter((r) => STAGE_TO_STATUSES[stage].includes(r.status));
+    }
     if (urgency && urgency !== 'all' && URGENCY_LEVELS.includes(urgency)) {
       rows = rows.filter((r) => r.urgency === urgency);
     }
@@ -291,7 +360,7 @@ export function createRequestsRouter(db, config, authMw) {
       );
     }
 
-    res.json({ requests: rows.map((r) => hydrateRequest(db, r, false)), total: rows.length });
+    res.json({ requests: rows.map((r) => hydrateRequest(db, r, false)), stage_counts, total: rows.length });
   });
 
   // Get single case with messages & attachments
@@ -381,19 +450,50 @@ export function createRequestsRouter(db, config, authMw) {
       db.prepare('UPDATE lawyers SET cases_helped = cases_helped + 1 WHERE id = ?').run(nextLawyerId);
     }
 
-    // Add concise system message if status or assignment changed
+    // Add concise system message & send notifications if status or assignment changed
     if (row.status !== nextStatus || row.assigned_lawyer_id !== nextLawyerId) {
+      const stageInfo = mapStatusToStage(nextStatus);
       const note =
         row.assigned_lawyer_id !== nextLawyerId && nextLawyerId
-          ? `Case assigned to pro-bono counsel. Status: ${nextStatus.replace('_', ' ')}.`
-          : `Case status updated to ${nextStatus.replace('_', ' ')} by ${req.user.name}.`;
+          ? `Case assigned to pro-bono counsel. Status: ${stageInfo.status_stage_label}.`
+          : `Case status updated to ${stageInfo.status_stage_label} by ${req.user.name}.`;
       db.prepare(
         `INSERT INTO case_messages (request_id, sender_id, sender_name, sender_role, body)
          VALUES (?, NULL, 'AidLink Case Updates', 'system', ?)`
       ).run(id, note);
+
+      if (row.user_id && row.user_id !== req.user.id) {
+        createNotification(db, {
+          userId: row.user_id,
+          type: 'request_update',
+          title: `Request ${row.ref_code} is now ${stageInfo.status_stage_label}`,
+          body: note,
+          targetPage: 'cases',
+          targetId: id,
+        });
+      }
+      if (nextLawyerId && row.assigned_lawyer_id !== nextLawyerId) {
+        const assignedLaw = db.prepare('SELECT user_id FROM lawyers WHERE id = ?').get(nextLawyerId);
+        if (assignedLaw?.user_id && assignedLaw.user_id !== req.user.id) {
+          createNotification(db, {
+            userId: assignedLaw.user_id,
+            type: 'request_update',
+            title: `Case ${row.ref_code} assigned to you`,
+            body: `You have been assigned "${row.title}" (${row.category}).`,
+            targetPage: 'cases',
+            targetId: id,
+          });
+        }
+      }
     }
 
     const updated = db.prepare('SELECT * FROM aid_requests WHERE id = ?').get(id);
+    const updatedStage = mapStatusToStage(updated.status).status_stage;
+    db.prepare(
+      `UPDATE assistance_requests
+       SET status = ?, tracking_stage = ?, urgency = ?, assigned_lawyer_id = ?, resolution_note = ?, updated_at = ?
+       WHERE ref_code = ?`
+    ).run(updated.status, updatedStage, updated.urgency, updated.assigned_lawyer_id, updated.resolution_note || '', updated.updated_at, updated.ref_code);
     res.json({ request: hydrateRequest(db, updated, true) });
   });
 
@@ -421,6 +521,30 @@ export function createRequestsRouter(db, config, authMw) {
       .run(id, req.user.id, req.user.name, req.user.role, body);
 
     db.prepare("UPDATE aid_requests SET updated_at = datetime('now') WHERE id = ?").run(id);
+
+    // Notify the other party of the new case message
+    if (row.user_id && row.user_id !== req.user.id) {
+      createNotification(db, {
+        userId: row.user_id,
+        type: 'message',
+        title: `New message on ${row.ref_code}`,
+        body: `${req.user.name}: ${body.slice(0, 140)}`,
+        targetPage: 'cases',
+        targetId: id,
+      });
+    } else if (row.assigned_lawyer_id) {
+      const assignedLaw = db.prepare('SELECT user_id FROM lawyers WHERE id = ?').get(row.assigned_lawyer_id);
+      if (assignedLaw?.user_id && assignedLaw.user_id !== req.user.id) {
+        createNotification(db, {
+          userId: assignedLaw.user_id,
+          type: 'message',
+          title: `Citizen reply on ${row.ref_code}`,
+          body: `${req.user.name}: ${body.slice(0, 140)}`,
+          targetPage: 'cases',
+          targetId: id,
+        });
+      }
+    }
 
     const msg = db.prepare('SELECT * FROM case_messages WHERE id = ?').get(result.lastInsertRowid);
     res.status(201).json({ message: msg });
@@ -516,6 +640,7 @@ export function createRequestsRouter(db, config, authMw) {
     }
 
     db.prepare('DELETE FROM aid_requests WHERE id = ?').run(id);
+    db.prepare('DELETE FROM assistance_requests WHERE ref_code = ?').run(row.ref_code);
     res.json({ deleted: true, id });
   });
 

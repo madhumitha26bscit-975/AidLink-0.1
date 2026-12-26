@@ -1,4 +1,25 @@
 const TOKEN_KEY = 'aidlink_auth_token';
+const API_BASE_KEY = 'aidlink_api_base';
+const DEFAULT_API_BASE = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+export function getApiBaseUrl() {
+  try {
+    const override = localStorage.getItem(API_BASE_KEY);
+    if (override && /^https?:\/\//i.test(override.trim())) {
+      return override.trim().replace(/\/+$/, '');
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_API_BASE;
+}
+
+export function resolveApiUrl(path) {
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = getApiBaseUrl();
+  if (!base) return path;
+  return `${base}${path.startsWith('/') ? '' : '/'}${path}`;
+}
 
 export function getStoredToken() {
   try {
@@ -27,7 +48,7 @@ export async function apiRequest(path, options = {}) {
     ...(options.headers || {}),
   };
 
-  const res = await fetch(path, {
+  const res = await fetch(resolveApiUrl(path), {
     ...options,
     headers,
   });
@@ -50,9 +71,12 @@ export async function apiRequest(path, options = {}) {
 
 export async function downloadAttachment(requestId, attachmentId, filename) {
   const token = getStoredToken();
-  const res = await fetch(`/api/requests/${requestId}/attachments/${attachmentId}/download`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const res = await fetch(
+    resolveApiUrl(`/api/requests/${requestId}/attachments/${attachmentId}/download`),
+    {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
   if (!res.ok) {
     throw new Error('Could not download file.');
   }

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { safeJsonParse } from '../db.js';
+import { mapStatusToStage } from '../validators.js';
 
 export function createDashboardRouter(db, authMw) {
   const router = Router();
@@ -47,6 +48,7 @@ export function createDashboardRouter(db, authMw) {
         category: row.category,
         urgency: row.urgency,
         status: row.status,
+        ...mapStatusToStage(row.status),
         city: row.city,
         state: row.state,
         assigned_lawyer: lawyer || null,

@@ -1,0 +1,23 @@
+services:
+  aidlink:
+    build: .
+    container_name: aidlink-app
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      # Replace with a strong random secret in production
+      # AIDLINK_JWT_SECRET: your-long-random-secret
+      # Optional Firebase Cloud Firestore settings:
+      # FIREBASE_PROJECT_ID: your-firebase-project
+      # FIREBASE_CLIENT_EMAIL: ...
+      # FIREBASE_PRIVATE_KEY: ...
+    volumes:
+      - aidlink_data:/app/backend/data
+      - aidlink_uploads:/app/backend/uploads
+
+volumes:
+  aidlink_data:
+  aidlink_uploads:

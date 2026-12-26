@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AidLink</string>
+    <string name="title_activity_main">AidLink</string>
+    <string name="package_name">com.aidlink.app</string>
+    <string name="custom_url_scheme">com.aidlink.app</string>
+</resources>

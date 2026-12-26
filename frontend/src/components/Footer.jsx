@@ -35,6 +35,7 @@ export default function Footer({ onNavigate }) {
               <li><button type="button" onClick={() => onNavigate('request')}>Submit Legal Aid Request</button></li>
               <li><button type="button" onClick={() => onNavigate('directory')}>Find Legal Clinics &amp; Counsel</button></li>
               <li><button type="button" onClick={() => onNavigate('cases')}>Track Case Status</button></li>
+              <li><button type="button" onClick={() => onNavigate('feedback')}>Reviews &amp; Suggestions</button></li>
             </ul>
           </div>
 

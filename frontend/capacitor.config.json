@@ -1,0 +1,12 @@
+{
+  "appId": "com.aidlink.app",
+  "appName": "AidLink",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

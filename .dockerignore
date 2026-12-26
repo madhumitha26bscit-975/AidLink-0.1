@@ -1,0 +1,13 @@
+node_modules/
+**/node_modules/
+.git/
+.env
+backend/data/*.db
+backend/data/*.db-wal
+backend/data/*.db-shm
+backend/data/.jwt-secret
+backend/uploads/*
+!backend/uploads/.gitkeep
+*service-account*.json
+Common-Template/
+*.log

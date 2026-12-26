@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: aidlink
+    runtime: node
+    plan: starter
+    buildCommand: npm --prefix backend install && npm --prefix frontend install && npm --prefix frontend run build
+    startCommand: node backend/src/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: AIDLINK_JWT_SECRET
+        generateValue: true
+      - key: AIDLINK_DB_PATH
+        value: /var/data/aidlink.db
+    disk:
+      name: aidlink-data
+      mountPath: /var/data
+      sizeGB: 1

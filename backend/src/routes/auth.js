@@ -239,7 +239,7 @@ export function createAuthRouter(db, config, authMw) {
   });
 
   router.patch('/me', authMw.requireAuth, (req, res) => {
-    const name = cleanString(req.body?.name, 100) || req.user.name;
+    const name = req.body?.name !== undefined ? cleanString(req.body.name, 100) : req.user.name;
     const phone = req.body?.phone !== undefined ? cleanString(req.body.phone, 30) : req.user.phone;
     const city = req.body?.city !== undefined ? cleanString(req.body.city, 80) : req.user.city;
     const state = req.body?.state !== undefined ? cleanString(req.body.state, 80) : req.user.state;
@@ -248,12 +248,139 @@ export function createAuthRouter(db, config, authMw) {
         ? cleanString(req.body.preferred_language, 40)
         : req.user.preferred_language;
 
+    if (name.length < 2) {
+      return res.status(400).json({ error: 'Full name must be at least 2 characters long.' });
+    }
+    if (phone) {
+      const digits = phone.replace(/\D/g, '');
+      if (digits.length < 10 || digits.length > 15) {
+        return res.status(400).json({ error: 'Please enter a valid mobile number (10 to 15 digits).' });
+      }
+    }
+
     db.prepare(
       `UPDATE users SET name = ?, phone = ?, city = ?, state = ?, preferred_language = ? WHERE id = ?`
-    ).run(name, phone, city, state, preferredLanguage, req.user.id);
+    ).run(name, phone, city, state, preferredLanguage || 'English', req.user.id);
 
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-    res.json({ user: publicUser(updated) });
+    res.json({ message: 'Profile updated successfully.', user: publicUser(updated) });
+  });
+
+  // Change password (requires current password, revokes all older JWT sessions, issues fresh token)
+  router.post('/change-password', authMw.requireAuth, resetLimiter, (req, res) => {
+    const currentPassword = typeof req.body?.current_password === 'string' ? req.body.current_password : '';
+    const newPassword = typeof req.body?.new_password === 'string' ? req.body.new_password : '';
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Both current password and new password are required.' });
+    }
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ error: 'New password must be different from your current password.' });
+    }
+
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!user || !verifyPassword(currentPassword, user.password_hash, user.password_salt)) {
+      return res.status(401).json({ error: 'Your current password is incorrect.' });
+    }
+
+    const pwErr = checkPasswordStrength(newPassword);
+    if (pwErr) {
+      return res.status(400).json({ error: pwErr });
+    }
+
+    const { hash, salt } = hashPassword(newPassword);
+    const nextVersion = Number(user.token_version ?? 0) + 1;
+
+    db.prepare('UPDATE users SET password_hash = ?, password_salt = ?, token_version = ? WHERE id = ?').run(
+      hash,
+      salt,
+      nextVersion,
+      user.id
+    );
+
+    const freshToken = signToken(
+      { sub: user.id, role: user.role, tv: nextVersion },
+      config.jwtSecret,
+      config.tokenTtlSeconds
+    );
+
+    res.json({
+      message: 'Password changed securely. All other active sessions have been signed out.',
+      token: freshToken,
+      user: publicUser(user),
+    });
+  });
+
+  // Sign out all devices by incrementing token_version
+  router.post('/logout-all', authMw.requireAuth, (req, res) => {
+    db.prepare('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = ?').run(req.user.id);
+    res.json({ message: 'Signed out from all active devices and sessions.' });
+  });
+
+  // Export user's personal data (excludes secrets/hashes)
+  router.get('/export', authMw.requireAuth, (req, res) => {
+    const user = publicUser(req.user);
+    const bookmarks = db
+      .prepare(
+        `SELECT g.slug, g.title, g.category, b.created_at
+         FROM bookmarks b JOIN rights_guides g ON g.id = b.guide_id
+         WHERE b.user_id = ? ORDER BY b.created_at DESC`
+      )
+      .all(req.user.id);
+    const requests = db
+      .prepare(
+        `SELECT ref_code, title, category, urgency, status, city, state, resolution_note, created_at, updated_at
+         FROM aid_requests WHERE user_id = ? OR LOWER(applicant_email) = LOWER(?)
+         ORDER BY created_at DESC`
+      )
+      .all(req.user.id, req.user.email);
+    const eligibility_checks = db
+      .prepare(
+        `SELECT annual_income, issue_category, is_eligible, created_at
+         FROM eligibility_checks WHERE user_id = ? ORDER BY created_at DESC`
+      )
+      .all(req.user.id);
+    const workshop_registrations = db
+      .prepare(
+        `SELECT w.title, w.event_date, w.event_time, r.created_at
+         FROM workshop_registrations r JOIN workshops w ON w.id = r.workshop_id
+         WHERE r.user_id = ? OR LOWER(r.attendee_email) = LOWER(?)
+         ORDER BY r.created_at DESC`
+      )
+      .all(req.user.id, req.user.email);
+
+    res.json({
+      exported_at: new Date().toISOString(),
+      service: 'AidLink',
+      profile: user,
+      bookmarks,
+      aid_requests: requests,
+      eligibility_checks: eligibility_checks.map((c) => ({ ...c, is_eligible: Boolean(c.is_eligible) })),
+      workshop_registrations,
+    });
+  });
+
+  // Self-service account deletion (requires current password re-authentication)
+  router.delete('/me', authMw.requireAuth, resetLimiter, (req, res) => {
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!password) {
+      return res.status(400).json({ error: 'Please confirm your current password to delete your account.' });
+    }
+
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!user || !verifyPassword(password, user.password_hash, user.password_salt)) {
+      return res.status(401).json({ error: 'Password verification failed. Account was not deleted.' });
+    }
+
+    if (user.role === 'admin') {
+      const adminCount = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'").get().c;
+      if (adminCount <= 1) {
+        return res.status(400).json({ error: 'Cannot delete the last remaining administrator account.' });
+      }
+    }
+
+    db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+    res.json({ deleted: true, message: 'Your account has been permanently deleted.' });
   });
 
   return router;

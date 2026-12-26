@@ -198,6 +198,9 @@ export default function DashboardPage({
                 <PlusCircle size={16} aria-hidden="true" />
                 Request Legal Aid
               </button>
+              <button type="button" className="btn btn-outline-white" onClick={() => onNavigate('profile')}>
+                Profile Settings
+              </button>
               {data.user.role === 'admin' ? (
                 <button type="button" className="btn btn-outline-white" onClick={() => onNavigate('admin')}>
                   <Shield size={16} aria-hidden="true" />

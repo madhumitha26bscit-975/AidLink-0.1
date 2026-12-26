@@ -13,8 +13,10 @@ import CasesPage from './pages/CasesPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import DirectoryPage from './pages/DirectoryPage.jsx';
 import EligibilityPage from './pages/EligibilityPage.jsx';
+import FeedbackPage from './pages/FeedbackPage.jsx';
 import HomePage from './pages/HomePage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import ProfilePage from './pages/ProfilePage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import RightsPage from './pages/RightsPage.jsx';
 import TemplatesPage from './pages/TemplatesPage.jsx';
@@ -23,6 +25,7 @@ import WorkshopsPage from './pages/WorkshopsPage.jsx';
 const PAGE_TITLES = {
   home: 'AidLink — Legal Awareness & Legal Aid',
   dashboard: 'Dashboard | AidLink',
+  profile: 'Account & Profile | AidLink',
   login: 'Sign In | AidLink',
   register: 'Create Account | AidLink',
   rights: 'Know Your Rights | AidLink',
@@ -32,12 +35,14 @@ const PAGE_TITLES = {
   cases: 'Case Tracker | AidLink',
   templates: 'Document Builder | AidLink',
   workshops: 'Workshops & Camps | AidLink',
+  feedback: 'Reviews & Suggestions | AidLink',
   admin: 'Admin Console | AidLink',
 };
 
 const PAGE_LABELS = {
   login: 'Sign In',
   dashboard: 'Dashboard',
+  profile: 'Account & Profile',
   register: 'Register',
   rights: 'Know Your Rights',
   eligibility: 'Eligibility Checker',
@@ -46,6 +51,7 @@ const PAGE_LABELS = {
   cases: 'Case Tracker',
   templates: 'Document Builder',
   workshops: 'Workshops & Camps',
+  feedback: 'Feedback',
   admin: 'Admin Console',
 };
 
@@ -142,6 +148,7 @@ function AidLinkShell() {
         page={page}
         onNavigate={navigate}
         onOpenAuth={openAuthPage}
+        onOpenGuide={handleOpenGuide}
       />
 
       <main id="main-content" tabIndex={-1} style={{ flex: 1 }}>
@@ -220,6 +227,14 @@ function AidLinkShell() {
           />
         )}
 
+        {page === 'profile' && (
+          <ProfilePage
+            onOpenAuth={openAuthPage}
+            onNavigate={navigate}
+            notify={notify}
+          />
+        )}
+
         {page === 'home' && (
           <HomePage
             onNavigate={navigate}
@@ -238,7 +253,7 @@ function AidLinkShell() {
           />
         )}
         {page === 'eligibility' && (
-          <EligibilityPage onRequestAid={handleRequestAid} onNavigate={navigate} />
+          <EligibilityPage onRequestAid={handleRequestAid} onNavigate={navigate} notify={notify} />
         )}
         {page === 'directory' && (
           <DirectoryPage initialFilters={directoryFilters} onRequestAid={handleRequestAid} notify={notify} />
@@ -262,6 +277,9 @@ function AidLinkShell() {
         )}
         {page === 'workshops' && (
           <WorkshopsPage notify={notify} />
+        )}
+        {page === 'feedback' && (
+          <FeedbackPage notify={notify} />
         )}
         {page === 'admin' && (
           <AdminDashboardPage

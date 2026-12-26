@@ -2,6 +2,9 @@ import { safeJsonParse } from '../db.js';
 
 export const FIRESTORE_COLLECTIONS = [
   'users',
+  'administrators',
+  'legal_resources',
+  'assistance_requests',
   'rights_guides',
   'legal_clinics',
   'lawyers',
@@ -13,6 +16,8 @@ export const FIRESTORE_COLLECTIONS = [
   'helplines',
   'announcements',
   'awareness_topics',
+  'notifications',
+  'feedback',
 ];
 
 async function commitBatches(firestoreDb, operations) {
@@ -53,6 +58,11 @@ export async function syncSqliteToFirestore(sqliteDb, firestoreDb) {
   };
 
   pushRows('users', sqliteDb.prepare('SELECT id, name, email, role, phone, city, state, preferred_language, token_version, created_at FROM users').all());
+  pushRows('administrators', sqliteDb.prepare('SELECT * FROM administrators').all());
+  pushRows('legal_resources', sqliteDb.prepare('SELECT * FROM legal_resources').all(), (r) => r, (r) => r.resource_key.replace(':', '_'));
+  pushRows('assistance_requests', sqliteDb.prepare('SELECT * FROM assistance_requests').all());
+  pushRows('notifications', sqliteDb.prepare('SELECT * FROM notifications').all());
+  pushRows('feedback', sqliteDb.prepare('SELECT id, user_id, author_name, kind, category, rating, title, message, created_at FROM feedback').all());
 
   pushRows('rights_guides', sqliteDb.prepare('SELECT * FROM rights_guides').all(), (g) => ({
     id: g.id,

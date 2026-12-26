@@ -1,17 +1,24 @@
 import crypto from 'node:crypto';
 
+const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
+const DUMMY_SALT = '00000000000000000000000000000000';
+const DUMMY_HASH = crypto.scryptSync('dummy-timing-guard', DUMMY_SALT, 64, SCRYPT_PARAMS).toString('hex');
+
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64, SCRYPT_PARAMS).toString('hex');
   return { hash, salt };
 }
 
 export function verifyPassword(password, storedHash, storedSalt) {
-  if (!password || !storedHash || !storedSalt) return false;
-  const derived = crypto.scryptSync(password, storedSalt, 64);
-  const expected = Buffer.from(storedHash, 'hex');
+  if (!password) return false;
+  const salt = storedSalt || DUMMY_SALT;
+  const targetHex = storedHash || DUMMY_HASH;
+  const derived = crypto.scryptSync(password, salt, 64, SCRYPT_PARAMS);
+  const expected = Buffer.from(targetHex, 'hex');
   if (derived.length !== expected.length) return false;
-  return crypto.timingSafeEqual(derived, expected);
+  const match = crypto.timingSafeEqual(derived, expected);
+  return Boolean(storedHash && storedSalt && match);
 }
 
 function base64UrlEncode(input) {
@@ -68,9 +75,13 @@ export function verifyToken(token, secret) {
   if (!crypto.timingSafeEqual(sigBuf, expBuf)) return null;
 
   try {
+    const parsedHeader = JSON.parse(base64UrlDecode(header));
+    if (parsedHeader?.alg !== 'HS256' || parsedHeader?.typ !== 'JWT') return null;
+
     const decoded = JSON.parse(base64UrlDecode(body));
     const now = Math.floor(Date.now() / 1000);
     if (typeof decoded.exp !== 'number' || decoded.exp < now) return null;
+    if (typeof decoded.iat === 'number' && decoded.iat > now + 60) return null;
     return decoded;
   } catch {
     return null;
@@ -97,9 +108,10 @@ export function makeAuthMiddleware(db, secret) {
       )
       .get(Number(payload.sub));
     if (!user) return null;
-    // Reject tokens issued prior to a password reset (token_version mismatch)
+    // Reject tokens issued prior to a password reset or role change
     const payloadVer = Number(payload.tv ?? 0);
     if (payloadVer !== Number(user.token_version ?? 0)) return null;
+    if (payload.role && payload.role !== user.role) return null;
     return user;
   }
 

@@ -10,12 +10,15 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquareHeart,
   PlusCircle,
   Scale,
   Shield,
+  User,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import NotificationBell from './NotificationBell.jsx';
 
 const BASE_NAV = [
   { id: 'home', label: 'Home', icon: Home },
@@ -25,9 +28,10 @@ const BASE_NAV = [
   { id: 'templates', label: 'Templates', icon: FileText },
   { id: 'workshops', label: 'Workshops', icon: CalendarDays },
   { id: 'cases', label: 'Cases', icon: Briefcase },
+  { id: 'feedback', label: 'Feedback', icon: MessageSquareHeart },
 ];
 
-export default function Navbar({ page, onNavigate, onOpenAuth }) {
+export default function Navbar({ page, onNavigate, onOpenAuth, onOpenGuide }) {
   const { user, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -89,6 +93,7 @@ export default function Navbar({ page, onNavigate, onOpenAuth }) {
           </nav>
 
           <div className="nav-actions">
+            <NotificationBell onNavigate={onNavigate} onOpenGuide={onOpenGuide} />
             <button
               type="button"
               className="btn btn-primary btn-sm desktop-only"
@@ -100,8 +105,15 @@ export default function Navbar({ page, onNavigate, onOpenAuth }) {
 
             {user ? (
               <div className="user-chip desktop-only">
-                <span className="user-avatar" aria-hidden="true">{initials}</span>
-                <span style={{ fontWeight: 600 }}>{user.name.split(' ')[0]}</span>
+                <button
+                  type="button"
+                  onClick={() => go('profile')}
+                  title="Open profile & account settings"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: 'none', border: 0, padding: 0, cursor: 'pointer', color: 'inherit' }}
+                >
+                  <span className="user-avatar" aria-hidden="true">{initials}</span>
+                  <span style={{ fontWeight: 600 }}>{user.name.split(' ')[0]}</span>
+                </button>
                 {user.role !== 'citizen' && (
                   <span className="badge badge-brass" title={`Signed in as ${user.role}`}>
                     <Shield size={11} aria-hidden="true" />
@@ -115,7 +127,7 @@ export default function Navbar({ page, onNavigate, onOpenAuth }) {
                   aria-label="Sign out"
                   onClick={() => {
                     logout();
-                    if (page === 'admin') go('home');
+                    if (page === 'admin' || page === 'profile') go('home');
                   }}
                 >
                   <LogOut size={15} aria-hidden="true" />
@@ -173,18 +185,28 @@ export default function Navbar({ page, onNavigate, onOpenAuth }) {
               Request Legal Aid
             </button>
             {user ? (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  logout();
-                  setMenuOpen(false);
-                  if (page === 'admin') go('home');
-                }}
-              >
-                <LogOut size={16} aria-hidden="true" />
-                Sign Out ({user.name})
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => go('profile')}
+                >
+                  <User size={16} aria-hidden="true" />
+                  Account &amp; Profile
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    logout();
+                    setMenuOpen(false);
+                    if (page === 'admin' || page === 'profile') go('home');
+                  }}
+                >
+                  <LogOut size={16} aria-hidden="true" />
+                  Sign Out ({user.name})
+                </button>
+              </>
             ) : (
               <>
                 <button

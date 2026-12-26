@@ -6,6 +6,9 @@ import {
   seedAwarenessTopicsIfEmpty,
   seedDatabase,
   seedDirectoryOrganizations,
+  seedFeedbackIfEmpty,
+  seedNotificationsIfEmpty,
+  syncCoreDomainTables,
 } from './seed.js';
 
 const db = openDatabase(config.dbPath);
@@ -13,6 +16,9 @@ const seedResult = seedDatabase(db);
 seedAnnouncementsIfEmpty(db);
 seedAwarenessTopicsIfEmpty(db);
 seedDirectoryOrganizations(db);
+seedNotificationsIfEmpty(db);
+seedFeedbackIfEmpty(db);
+syncCoreDomainTables(db);
 if (!seedResult.skipped) {
   console.log(`[AidLink] Initialized & seeded SQLite database at ${config.dbPath}`);
 }

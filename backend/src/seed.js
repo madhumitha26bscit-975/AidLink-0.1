@@ -465,6 +465,176 @@ export function seedDirectoryOrganizations(db) {
   }
 }
 
+export function seedNotificationsIfEmpty(db) {
+  const count = db.prepare('SELECT COUNT(*) AS c FROM notifications').get().c;
+  if (count > 0) return;
+  const ananya = db.prepare("SELECT id FROM users WHERE email = 'ananya@aidlink.org'").get();
+  if (!ananya) return;
+
+  const insert = db.prepare(`
+    INSERT INTO notifications (user_id, type, title, body, target_page, target_id, is_read)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  insert.run(
+    ananya.id,
+    'request_update',
+    'Request AID-2026-0001 is In Progress',
+    'Adv. Meera Krishnan reviewed your security deposit notice and posted guidance in your case thread.',
+    'cases',
+    '1',
+    0
+  );
+  insert.run(
+    ananya.id,
+    'legal_awareness',
+    'New Legal Awareness: Cyber Fraud Golden-Hour Advisory',
+    'Call 1930 immediately during online/UPI fraud to freeze beneficiary accounts. Check our Cyber Rights guide.',
+    'rights',
+    'cyber-fraud-and-upi-scams',
+    0
+  );
+  insert.run(
+    ananya.id,
+    'request_update',
+    'Request AID-2026-0003 marked Completed',
+    'Your consumer laptop refund dispute has been resolved via National Consumer Helpline 1915.',
+    'cases',
+    '3',
+    1
+  );
+}
+
+export function seedFeedbackIfEmpty(db) {
+  const count = db.prepare('SELECT COUNT(*) AS c FROM feedback').get().c;
+  if (count > 0) return;
+  const ananya = db.prepare("SELECT id FROM users WHERE email = 'ananya@aidlink.org'").get();
+  const insert = db.prepare(`
+    INSERT INTO feedback (user_id, author_name, author_email, kind, category, rating, title, message, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  insert.run(
+    ananya ? ananya.id : null,
+    'Ananya Sharma',
+    'ananya@aidlink.org',
+    'review',
+    'Notice Builder',
+    5,
+    'The deposit return template saved me hours',
+    'The plain-language tenant guide and ready-made security deposit notice helped me respond calmly and formally to my landlord.',
+    '2026-12-23 14:20:00'
+  );
+  insert.run(
+    null,
+    'Karthik Sundaram',
+    '',
+    'review',
+    'Legal Awareness',
+    5,
+    'Fundamental Rights explained without confusing jargon',
+    'Very clear examples for Articles 14 to 32. It is easy enough for students and senior citizens to read comfortably.',
+    '2026-12-21 09:10:00'
+  );
+  insert.run(
+    null,
+    'Shruti Deshmukh',
+    '',
+    'review',
+    'Legal Aid Directory',
+    4,
+    'Quickly found local clinic phone and hours',
+    'Searching by state and category helped me locate a verified NGO in Maharashtra within seconds.',
+    '2026-12-19 16:45:00'
+  );
+  insert.run(
+    null,
+    'Imran Shaikh',
+    '',
+    'suggestion',
+    'Dashboard & Navigation',
+    null,
+    'Add Hindi and Tamil versions of notice templates',
+    'Having downloadable templates in regional languages alongside English would help even more families in smaller towns.',
+    '2026-12-18 11:30:00'
+  );
+}
+
+export function syncCoreDomainTables(db) {
+  // 1. Sync administrators table from users with role='admin'
+  const admins = db.prepare("SELECT id, city, state FROM users WHERE role = 'admin'").all();
+  const insertAdmin = db.prepare(`
+    INSERT OR IGNORE INTO administrators (user_id, admin_code, department, access_level, assigned_region, is_active)
+    VALUES (?, ?, 'Legal Aid Coordination', 'super_admin', ?, 1)
+  `);
+  for (const a of admins) {
+    const region = [a.city, a.state].filter(Boolean).join(', ') || 'Pan-India';
+    insertAdmin.run(a.id, `ADM-${String(a.id).padStart(4, '0')}`, region);
+  }
+
+  // 2. Sync unified legal_resources catalog table
+  const upsertRes = db.prepare(`
+    INSERT INTO legal_resources (resource_key, resource_type, title, category, summary, source_table, source_id, is_active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+    ON CONFLICT(resource_key) DO UPDATE SET
+      title = excluded.title,
+      category = excluded.category,
+      summary = excluded.summary,
+      updated_at = datetime('now')
+  `);
+
+  for (const g of db.prepare('SELECT id, title, category, summary FROM rights_guides').all()) {
+    upsertRes.run(`guide:${g.id}`, 'guide', g.title, g.category, g.summary, 'rights_guides', g.id);
+  }
+  for (const t of db.prepare('SELECT id, title, group_type, simple_summary FROM awareness_topics').all()) {
+    upsertRes.run(`awareness:${t.id}`, 'awareness_topic', t.title, t.group_type, t.simple_summary, 'awareness_topics', t.id);
+  }
+  for (const c of db.prepare('SELECT id, name, org_category, city, state, address FROM legal_clinics').all()) {
+    upsertRes.run(`clinic:${c.id}`, c.org_category || 'legal_aid_center', c.name, `${c.city}, ${c.state}`, c.address, 'legal_clinics', c.id);
+  }
+  for (const l of db.prepare('SELECT id, name, specialty, bio FROM lawyers').all()) {
+    upsertRes.run(`lawyer:${l.id}`, 'lawyer', l.name, l.specialty, l.bio, 'lawyers', l.id);
+  }
+  for (const tpl of db.prepare('SELECT id, title, category, description FROM document_templates').all()) {
+    upsertRes.run(`template:${tpl.id}`, 'template', tpl.title, tpl.category, tpl.description, 'document_templates', tpl.id);
+  }
+  for (const w of db.prepare('SELECT id, title, category, description FROM workshops').all()) {
+    upsertRes.run(`workshop:${w.id}`, 'workshop', w.title, w.category, w.description, 'workshops', w.id);
+  }
+  for (const h of db.prepare('SELECT id, name, number, category, description FROM helplines').all()) {
+    upsertRes.run(`helpline:${h.id}`, 'helpline', `${h.name} (${h.number})`, h.category, h.description, 'helplines', h.id);
+  }
+  for (const an of db.prepare('SELECT id, title, category, summary FROM announcements').all()) {
+    upsertRes.run(`announcement:${an.id}`, 'announcement', an.title, an.category, an.summary, 'announcements', an.id);
+  }
+
+  // 3. Sync assistance_requests table from aid_requests
+  const upsertReq = db.prepare(`
+    INSERT INTO assistance_requests (
+      ref_code, user_id, applicant_name, applicant_email, applicant_phone, city, state,
+      category, urgency, title, description, status, tracking_stage,
+      assigned_lawyer_id, preferred_clinic_id, resolution_note, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(ref_code) DO UPDATE SET
+      status = excluded.status,
+      tracking_stage = excluded.tracking_stage,
+      assigned_lawyer_id = excluded.assigned_lawyer_id,
+      resolution_note = excluded.resolution_note,
+      updated_at = excluded.updated_at
+  `);
+
+  for (const r of db.prepare('SELECT * FROM aid_requests').all()) {
+    const stage = ['resolved', 'closed'].includes(r.status)
+      ? 'completed'
+      : ['assigned', 'in_progress'].includes(r.status)
+        ? 'in_progress'
+        : 'pending';
+    upsertReq.run(
+      r.ref_code, r.user_id, r.applicant_name, r.applicant_email, r.applicant_phone || '',
+      r.city, r.state, r.category, r.urgency, r.title, r.description, r.status, stage,
+      r.assigned_lawyer_id, r.preferred_clinic_id, r.resolution_note || '', r.created_at, r.updated_at
+    );
+  }
+}
+
 export function seedDatabase(db) {
   seedAnnouncementsIfEmpty(db);
   seedAwarenessTopicsIfEmpty(db);
@@ -472,6 +642,9 @@ export function seedDatabase(db) {
   const existingGuides = db.prepare('SELECT COUNT(*) AS count FROM rights_guides').get().count;
   if (existingUsers > 0 && existingGuides > 0) {
     seedDirectoryOrganizations(db);
+    seedNotificationsIfEmpty(db);
+    seedFeedbackIfEmpty(db);
+    syncCoreDomainTables(db);
     return { skipped: true };
   }
 
@@ -1328,8 +1501,11 @@ Sincerely,
       db.prepare('INSERT OR IGNORE INTO bookmarks (user_id, guide_id) VALUES (?, ?)').run(ananyaUser.id, firstGuide.id);
     }
 
-    // Ensure all 12 directory organizations are seeded and classified
+    // Ensure all 12 directory organizations, starter notifications, feedback & core domain tables are synced
     seedDirectoryOrganizations(db);
+    seedNotificationsIfEmpty(db);
+    seedFeedbackIfEmpty(db);
+    syncCoreDomainTables(db);
 
     return { skipped: false };
   });

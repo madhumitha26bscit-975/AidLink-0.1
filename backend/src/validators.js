@@ -18,6 +18,22 @@ export const REQUEST_STATUSES = [
   'closed',
 ];
 
+export const STAGE_TO_STATUSES = {
+  pending: ['submitted', 'under_review'],
+  in_progress: ['assigned', 'in_progress'],
+  completed: ['resolved', 'closed'],
+};
+
+export function mapStatusToStage(status) {
+  if (['resolved', 'closed'].includes(status)) {
+    return { status_stage: 'completed', status_stage_label: 'Completed' };
+  }
+  if (['assigned', 'in_progress'].includes(status)) {
+    return { status_stage: 'in_progress', status_stage_label: 'In Progress' };
+  }
+  return { status_stage: 'pending', status_stage_label: 'Pending' };
+}
+
 export const URGENCY_LEVELS = ['urgent', 'high', 'normal'];
 
 export function isValidEmail(email) {
@@ -27,7 +43,28 @@ export function isValidEmail(email) {
 
 export function cleanString(val, maxLen = 500) {
   if (typeof val !== 'string') return '';
-  return val.trim().slice(0, maxLen);
+  // Strip ASCII control characters (except tab/newline/carriage return) and trim
+  return val.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '').trim().slice(0, maxLen);
+}
+
+export function isValidPhone(phone) {
+  if (typeof phone !== 'string') return false;
+  const digits = phone.replace(/\D/g, '');
+  return digits.length >= 10 && digits.length <= 15;
+}
+
+export function checkPasswordStrength(password) {
+  if (typeof password !== 'string' || password.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (password.length > 128) {
+    return 'Password must be 128 characters or fewer.';
+  }
+  if (!/[A-Z]/.test(password)) return 'Password must include at least one uppercase letter.';
+  if (!/[a-z]/.test(password)) return 'Password must include at least one lowercase letter.';
+  if (!/[0-9]/.test(password)) return 'Password must include at least one number.';
+  if (!/[^A-Za-z0-9]/.test(password)) return 'Password must include at least one special character.';
+  return null;
 }
 
 export function slugify(text) {

@@ -538,7 +538,7 @@ describe('AidLink Full-Stack API & SQLite Integration', () => {
     });
     assert.equal(delClinic.status, 200);
 
-    // 3. Announcements CRUD
+    // 3. Announcements CRUD (create, update, delete)
     const newAnn = await api('/api/admin/announcements', {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -549,6 +549,13 @@ describe('AidLink Full-Stack API & SQLite Integration', () => {
       }),
     });
     assert.equal(newAnn.status, 201);
+    const editAnn = await api(`/api/admin/announcements/${newAnn.body.announcement.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ priority: 'urgent', title: 'Updated Urgent Camp Notice' }),
+    });
+    assert.equal(editAnn.status, 200);
+    assert.equal(editAnn.body.announcement.priority, 'urgent');
     const delAnn = await api(`/api/admin/announcements/${newAnn.body.announcement.id}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -593,5 +600,270 @@ describe('AidLink Full-Stack API & SQLite Integration', () => {
       });
       assert.equal(adminSync.status, 503);
     }
+  });
+
+  it('supports secure profile updates, password change with session revocation, export, and account deletion', async () => {
+    const reg = await api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Profile User',
+        email: 'profile.user@example.org',
+        password: 'Initial@Password1',
+        phone: '+91 90000 11111',
+        city: 'Jaipur',
+        state: 'Rajasthan',
+        require_contact: true,
+      }),
+    });
+    assert.equal(reg.status, 201);
+    const initialToken = reg.body.token;
+
+    // Update profile (and verify attempt to inject role='admin' is ignored)
+    const patch = await api('/api/auth/me', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${initialToken}` },
+      body: JSON.stringify({
+        name: 'Profile User Updated',
+        city: 'Udaipur',
+        phone: '+91 90000 22222',
+        role: 'admin',
+      }),
+    });
+    assert.equal(patch.status, 200);
+    assert.equal(patch.body.user.name, 'Profile User Updated');
+    assert.equal(patch.body.user.city, 'Udaipur');
+    assert.equal(patch.body.user.role, 'citizen');
+
+    // Invalid current password rejected
+    const badPw = await api('/api/auth/change-password', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${initialToken}` },
+      body: JSON.stringify({ current_password: 'Wrong@Password1', new_password: 'Updated@Password2' }),
+    });
+    assert.equal(badPw.status, 401);
+
+    // Valid password change revokes old JWT and issues fresh token
+    const goodPw = await api('/api/auth/change-password', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${initialToken}` },
+      body: JSON.stringify({ current_password: 'Initial@Password1', new_password: 'Updated@Password2' }),
+    });
+    assert.equal(goodPw.status, 200);
+    const freshToken = goodPw.body.token;
+
+    const oldCheck = await api('/api/auth/me', {
+      headers: { Authorization: `Bearer ${initialToken}` },
+    });
+    assert.equal(oldCheck.status, 401);
+
+    // Export data contains safe profile & no password hash
+    const exported = await api('/api/auth/export', {
+      headers: { Authorization: `Bearer ${freshToken}` },
+    });
+    assert.equal(exported.status, 200);
+    assert.equal(exported.body.profile.email, 'profile.user@example.org');
+    assert.equal(exported.body.profile.password_hash, undefined);
+
+    // Delete account requires correct password
+    const badDel = await api('/api/auth/me', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${freshToken}` },
+      body: JSON.stringify({ password: 'WrongPassword@1' }),
+    });
+    assert.equal(badDel.status, 401);
+
+    const goodDel = await api('/api/auth/me', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${freshToken}` },
+      body: JSON.stringify({ password: 'Updated@Password2' }),
+    });
+    assert.equal(goodDel.status, 200);
+  });
+
+  it('tracks application activities and admin audit logs', async () => {
+    const unauth = await api('/api/admin/activities');
+    assert.equal(unauth.status, 401);
+
+    const citizenDenied = await api('/api/admin/activities', {
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(citizenDenied.status, 403);
+
+    const all = await api('/api/admin/activities', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(all.status, 200);
+    assert.ok(all.body.activities.length >= 5);
+
+    const audits = await api('/api/admin/activities?type=admin', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(audits.status, 200);
+    assert.ok(audits.body.activities.length >= 1);
+  });
+
+  it('accepts multipart legal assistance request submission with optional evidence file', async () => {
+    const fd = new FormData();
+    fd.append('applicant_name', 'Multipart Citizen');
+    fd.append('applicant_email', 'multipart@example.org');
+    fd.append('city', 'Chennai');
+    fd.append('state', 'Tamil Nadu');
+    fd.append('category', 'Housing & Tenancy');
+    fd.append('urgency', 'high');
+    fd.append('title', 'Eviction notice without written period');
+    fd.append('description', 'Received a sudden verbal eviction threat asking to leave within 2 days despite a valid lease.');
+    fd.append('file', new Blob(['Sample rent notice text'], { type: 'text/plain' }), 'notice.txt');
+
+    const res = await fetch(`${baseUrl}/api/requests`, { method: 'POST', body: fd });
+    const body = await res.json();
+    assert.equal(res.status, 201);
+    assert.equal(body.request.attachments.length, 1);
+    assert.equal(body.request.attachments[0].original_name, 'notice.txt');
+    assert.equal(body.request.status_stage, 'pending');
+    assert.equal(body.request.status_stage_label, 'Pending');
+
+    // Verify 3-stage filter counts and filtering for admin
+    const stageRes = await api('/api/requests?stage=completed', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(stageRes.status, 200);
+    assert.ok(stageRes.body.stage_counts.pending >= 1);
+    assert.ok(stageRes.body.stage_counts.completed >= 1);
+    assert.ok(stageRes.body.requests.every((r) => r.status_stage === 'completed'));
+  });
+
+  it('generates and manages notifications for request updates and new legal awareness', async () => {
+    const unauth = await api('/api/notifications');
+    assert.equal(unauth.status, 401);
+
+    // Publish a new legal awareness guide as admin -> triggers broadcast notification to citizen
+    const g = await api('/api/admin/guides', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        title: 'Digital Privacy Notification Guide',
+        category: 'Cyber & Online Fraud',
+        summary: 'Practical tips to protect personal data and report leaks promptly.',
+        key_rights: ['Right to privacy'],
+        action_steps: ['Save evidence'],
+        laws: ['IT Act, 2000'],
+        helplines: ['1930'],
+      }),
+    });
+    assert.equal(g.status, 201);
+
+    const list = await api('/api/notifications', {
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(list.status, 200);
+    assert.ok(list.body.unread_count >= 1);
+    assert.ok(list.body.notifications.some((n) => n.type === 'legal_awareness' && n.title.includes('Digital Privacy')));
+    assert.ok(list.body.notifications.some((n) => n.type === 'request_update'));
+
+    // Mark single notification read & then mark all read
+    const firstId = list.body.notifications[0].id;
+    const markOne = await api(`/api/notifications/${firstId}/read`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(markOne.status, 200);
+
+    const markAll = await api('/api/notifications/read-all', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(markAll.status, 200);
+    assert.equal(markAll.body.unread_count, 0);
+
+    await api(`/api/admin/guides/${g.body.guide.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+  });
+
+  it('submits reviews and suggestions, computes average rating, strips emails, and supports admin delete', async () => {
+    const rev = await api('/api/feedback', {
+      method: 'POST',
+      body: JSON.stringify({
+        author_name: 'Maya Iyer',
+        author_email: 'maya.private@example.org',
+        kind: 'review',
+        category: 'Legal Awareness',
+        rating: 5,
+        title: 'Super helpful rights summaries',
+        message: 'Everything is explained clearly with practical everyday examples.',
+      }),
+    });
+    assert.equal(rev.status, 201);
+    assert.equal(rev.body.item.author_email, undefined);
+
+    const list = await api('/api/feedback');
+    assert.equal(list.status, 200);
+    assert.ok(list.body.stats.reviews_count >= 1);
+    assert.ok(list.body.stats.average_rating > 0);
+    assert.ok(list.body.items.every((i) => i.author_email === undefined));
+
+    const del = await api(`/api/feedback/${rev.body.item.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(del.status, 200);
+  });
+
+  it('contains all required explicit database tables with synced data', async () => {
+    const tableNames = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((r) => r.name);
+
+    for (const required of ['users', 'administrators', 'legal_resources', 'assistance_requests', 'notifications', 'feedback']) {
+      assert.ok(tableNames.includes(required), `Missing required table: ${required}`);
+    }
+
+    assert.ok(db.prepare('SELECT COUNT(*) AS c FROM users').get().c >= 6);
+    assert.ok(db.prepare('SELECT COUNT(*) AS c FROM administrators').get().c >= 1);
+    assert.ok(db.prepare('SELECT COUNT(*) AS c FROM legal_resources').get().c >= 60);
+    assert.ok(db.prepare('SELECT COUNT(*) AS c FROM assistance_requests').get().c >= 4);
+    assert.ok(db.prepare('SELECT COUNT(*) AS c FROM notifications').get().c >= 3);
+    assert.ok(db.prepare('SELECT COUNT(*) AS c FROM feedback').get().c >= 4);
+  });
+
+  it('enforces JWT integrity, RBAC isolation, security headers, and input sanitization', async () => {
+    // Security headers present
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(healthRes.headers.get('x-powered-by'), null);
+
+    // Forged / tampered JWTs rejected
+    const fakeHeader = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
+    const fakeBody = Buffer.from(JSON.stringify({ sub: 1, role: 'admin', exp: 9999999999 })).toString('base64url');
+    const algNoneRes = await api('/api/admin/overview', {
+      headers: { Authorization: `Bearer ${fakeHeader}.${fakeBody}.` },
+    });
+    assert.equal(algNoneRes.status, 401);
+
+    const tamperedRes = await api('/api/auth/me', {
+      headers: { Authorization: `Bearer ${citizenToken}tampered` },
+    });
+    assert.equal(tamperedRes.status, 401);
+
+    // Citizen cannot read another citizen's private aid request (Ravi's AID-2026-0002)
+    const raviReq = db.prepare("SELECT id FROM aid_requests WHERE ref_code = 'AID-2026-0002'").get();
+    const crossRead = await api(`/api/requests/${raviReq.id}`, {
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(crossRead.status, 403);
+
+    // Citizen cannot access admin endpoints
+    const citizenAdmin = await api('/api/admin/users', {
+      headers: { Authorization: `Bearer ${citizenToken}` },
+    });
+    assert.equal(citizenAdmin.status, 403);
+
+    // Lawyer cannot access admin endpoints
+    const lawyerAdmin = await api('/api/admin/users', {
+      headers: { Authorization: `Bearer ${lawyerToken}` },
+    });
+    assert.equal(lawyerAdmin.status, 403);
   });
 });

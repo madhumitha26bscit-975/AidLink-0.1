@@ -1,0 +1,18 @@
+{
+  "name": "AidLink — Legal Awareness & Legal Aid",
+  "short_name": "AidLink",
+  "description": "Free legal awareness guides, eligibility checker, legal aid directory, and confidential case tracking.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fbff",
+  "theme_color": "#1d4ed8",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
