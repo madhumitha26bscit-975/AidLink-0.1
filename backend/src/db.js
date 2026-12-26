@@ -74,11 +74,15 @@ export function initSchema(db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
       type TEXT NOT NULL,
+      org_category TEXT NOT NULL DEFAULT 'legal_aid_center' CHECK (
+        org_category IN ('legal_aid_center', 'ngo', 'legal_service_org')
+      ),
       city TEXT NOT NULL,
       state TEXT NOT NULL,
       address TEXT NOT NULL,
       phone TEXT NOT NULL,
       email TEXT DEFAULT '',
+      website TEXT DEFAULT '',
       hours TEXT NOT NULL,
       services_json TEXT NOT NULL DEFAULT '[]',
       languages_json TEXT NOT NULL DEFAULT '[]',
@@ -254,6 +258,15 @@ export function initSchema(db) {
   const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
   if (!userCols.includes('token_version')) {
     db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0;');
+  }
+
+  // Safe migration for legal_clinics org_category & website columns
+  const clinicCols = db.prepare('PRAGMA table_info(legal_clinics)').all().map((c) => c.name);
+  if (!clinicCols.includes('org_category')) {
+    db.exec("ALTER TABLE legal_clinics ADD COLUMN org_category TEXT NOT NULL DEFAULT 'legal_aid_center';");
+  }
+  if (!clinicCols.includes('website')) {
+    db.exec("ALTER TABLE legal_clinics ADD COLUMN website TEXT DEFAULT '';");
   }
 }
 

@@ -1,12 +1,18 @@
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { openDatabase } from './db.js';
-import { seedAnnouncementsIfEmpty, seedAwarenessTopicsIfEmpty, seedDatabase } from './seed.js';
+import {
+  seedAnnouncementsIfEmpty,
+  seedAwarenessTopicsIfEmpty,
+  seedDatabase,
+  seedDirectoryOrganizations,
+} from './seed.js';
 
 const db = openDatabase(config.dbPath);
 const seedResult = seedDatabase(db);
 seedAnnouncementsIfEmpty(db);
 seedAwarenessTopicsIfEmpty(db);
+seedDirectoryOrganizations(db);
 if (!seedResult.skipped) {
   console.log(`[AidLink] Initialized & seeded SQLite database at ${config.dbPath}`);
 }

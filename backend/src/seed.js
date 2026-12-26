@@ -340,9 +340,135 @@ export function seedAwarenessTopicsIfEmpty(db) {
   }
 }
 
+export function seedDirectoryOrganizations(db) {
+  // Classify any existing rows accurately
+  db.prepare(
+    `UPDATE legal_clinics SET org_category = 'legal_service_org'
+     WHERE LOWER(type) LIKE '%dlsa%' OR LOWER(type) LIKE '%slsa%' OR LOWER(type) LIKE '%nalsa%' OR LOWER(type) LIKE '%authority%'`
+  ).run();
+  db.prepare(
+    `UPDATE legal_clinics SET org_category = 'ngo'
+     WHERE LOWER(type) LIKE '%ngo%' OR LOWER(name) LIKE '%society%' OR LOWER(name) LIKE '%trust%' OR LOWER(name) LIKE '%hub%'`
+  ).run();
+  db.prepare(
+    `UPDATE legal_clinics SET org_category = 'legal_aid_center'
+     WHERE LOWER(type) LIKE '%clinic%' OR LOWER(type) LIKE '%center%' OR LOWER(type) LIKE '%centre%'`
+  ).run();
+
+  const additional = [
+    [
+      'NALSA — National Legal Services Authority',
+      'Statutory Authority',
+      'legal_service_org',
+      'New Delhi',
+      'Delhi',
+      'B Block, Ground Floor, Additional Building Complex, Supreme Court of India, New Delhi 110001',
+      '15100',
+      'nalsa-dla@aidlink.example',
+      'https://nalsa.gov.in',
+      'Mon–Fri, 9:30 AM – 6:00 PM (Helpline 24×7)',
+      ['National Free Legal Aid', 'Lok Adalat Oversight', 'Victim Compensation Schemes', 'Policy & Awareness'],
+      ['English', 'Hindi', 'All Regional Languages via 15100'],
+      1,
+    ],
+    [
+      'Lucknow State Legal Services Authority (UPSLSA)',
+      'Government SLSA',
+      'legal_service_org',
+      'Lucknow',
+      'Uttar Pradesh',
+      'Jawahar Bhawan, 3rd Floor, Ashok Marg, Lucknow 226001',
+      '0522-2287972',
+      'slsa.lucknow@aidlink.example',
+      '',
+      'Mon–Sat, 10:00 AM – 5:00 PM',
+      ['Free Advocates', 'Family Mediation', 'Rural Legal Camps', 'Jail Visiting Clinics'],
+      ['Hindi', 'Urdu', 'English'],
+      1,
+    ],
+    [
+      'Kochi Coastal Legal Aid Center',
+      'Legal Aid Center',
+      'legal_aid_center',
+      'Kochi',
+      'Kerala',
+      'High Court Road, Ernakulam, Kochi 682031',
+      '0484-2391145',
+      'kochi.center@aidlink.example',
+      '',
+      'Mon–Fri, 10:00 AM – 5:00 PM',
+      ['Housing & Coastal Rights', 'Labour Wage Claims', 'Free Notice Drafting', 'Senior Citizen Aid'],
+      ['Malayalam', 'English', 'Tamil'],
+      1,
+    ],
+    [
+      'Ahmedabad Jan Seva Legal Aid Center',
+      'University Legal Aid Center',
+      'legal_aid_center',
+      'Ahmedabad',
+      'Gujarat',
+      'Navrangpura Law Campus, University Road, Ahmedabad 380009',
+      '079-26304422',
+      'ahmedabad.center@aidlink.example',
+      '',
+      'Tue–Sat, 10:30 AM – 4:30 PM',
+      ['RTI Application Help', 'Consumer Complaints', 'First-Time Legal Triage', 'Paralegal Clinics'],
+      ['Gujarati', 'Hindi', 'English'],
+      1,
+    ],
+    [
+      'Mumbai Awaaz Women & Worker Legal Trust',
+      'NGO Legal Trust',
+      'ngo',
+      'Mumbai',
+      'Maharashtra',
+      '14 Dadar West Plaza, Near Shivaji Park, Mumbai 400028',
+      '022-24301190',
+      'awaaz.mumbai@aidlink.example',
+      '',
+      'Mon–Sat, 10:00 AM – 6:30 PM',
+      ['Domestic Violence Support', 'POSH Guidance', 'Unpaid Wage Recovery', 'Emergency Shelter Referrals'],
+      ['Marathi', 'Hindi', 'English', 'Gujarati'],
+      1,
+    ],
+    [
+      'Jaipur Gramin Nyaya NGO',
+      'NGO Legal Aid',
+      'ngo',
+      'Jaipur',
+      'Rajasthan',
+      'C-Scheme, Ashok Nagar, Jaipur 302001',
+      '0141-2378844',
+      'gramin.jaipur@aidlink.example',
+      '',
+      'Mon–Fri, 9:30 AM – 5:30 PM',
+      ['Rural Rights Awareness', 'Pension & Ration RTI', 'Land Dispute Mediation', 'Child Protection'],
+      ['Hindi', 'Rajasthani', 'English'],
+      1,
+    ],
+  ];
+
+  const existsStmt = db.prepare('SELECT id FROM legal_clinics WHERE name = ?');
+  const insertStmt = db.prepare(`
+    INSERT INTO legal_clinics (
+      name, type, org_category, city, state, address, phone, email, website, hours, services_json, languages_json, verified
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const row of additional) {
+    if (!existsStmt.get(row[0])) {
+      insertStmt.run(
+        row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9],
+        JSON.stringify(row[10]), JSON.stringify(row[11]), row[12]
+      );
+    }
+  }
+}
+
 export function seedDatabase(db) {
   seedAnnouncementsIfEmpty(db);
   seedAwarenessTopicsIfEmpty(db);
+  seedDirectoryOrganizations(db);
   const existingUsers = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
   const existingGuides = db.prepare('SELECT COUNT(*) AS count FROM rights_guides').get().count;
   if (existingUsers > 0 && existingGuides > 0) {

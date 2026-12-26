@@ -9,9 +9,14 @@ export function createDirectoryRouter(db) {
     const q = cleanString(req.query.q, 100).toLowerCase();
     const city = cleanString(req.query.city, 80);
     const language = cleanString(req.query.language, 40);
+    const orgCategory = cleanString(req.query.org_category, 40);
 
     const clauses = [];
     const params = [];
+    if (orgCategory && orgCategory !== 'all' && orgCategory !== 'All') {
+      clauses.push('org_category = ?');
+      params.push(orgCategory);
+    }
     if (city && city !== 'All') {
       clauses.push('LOWER(city) = LOWER(?)');
       params.push(city);
@@ -21,9 +26,9 @@ export function createDirectoryRouter(db) {
       params.push(`%${language.toLowerCase()}%`);
     }
     if (q) {
-      clauses.push('(LOWER(name) LIKE ? OR LOWER(city) LIKE ? OR LOWER(services_json) LIKE ? OR LOWER(address) LIKE ?)');
+      clauses.push('(LOWER(name) LIKE ? OR LOWER(type) LIKE ? OR LOWER(city) LIKE ? OR LOWER(services_json) LIKE ? OR LOWER(address) LIKE ?)');
       const like = `%${q}%`;
-      params.push(like, like, like, like);
+      params.push(like, like, like, like, like);
     }
 
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -36,8 +41,24 @@ export function createDirectoryRouter(db) {
       verified: Boolean(r.verified),
     }));
 
+    const allCounts = db
+      .prepare('SELECT org_category, COUNT(*) AS count FROM legal_clinics GROUP BY org_category')
+      .all();
+    const category_counts = {
+      all: 0,
+      legal_aid_center: 0,
+      ngo: 0,
+      legal_service_org: 0,
+    };
+    for (const c of allCounts) {
+      if (category_counts[c.org_category] !== undefined) {
+        category_counts[c.org_category] = c.count;
+      }
+      category_counts.all += c.count;
+    }
+
     const cities = db.prepare('SELECT DISTINCT city FROM legal_clinics ORDER BY city ASC').all().map((r) => r.city);
-    res.json({ clinics, cities });
+    res.json({ clinics, cities, category_counts });
   });
 
   router.get('/lawyers', (req, res) => {

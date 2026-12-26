@@ -450,4 +450,22 @@ describe('AidLink Full-Stack API & SQLite Integration', () => {
     assert.equal(search.status, 200);
     assert.ok(search.body.fundamental_rights.some((t) => t.title.includes('Equality')));
   });
+
+  it('filters legal aid directory by centers, NGOs, and legal service organisations', async () => {
+    const all = await api('/api/directory/clinics');
+    assert.equal(all.status, 200);
+    assert.equal(all.body.category_counts.all, 12);
+    assert.equal(all.body.category_counts.legal_aid_center, 4);
+    assert.equal(all.body.category_counts.ngo, 4);
+    assert.equal(all.body.category_counts.legal_service_org, 4);
+
+    const ngos = await api('/api/directory/clinics?org_category=ngo');
+    assert.equal(ngos.status, 200);
+    assert.equal(ngos.body.clinics.length, 4);
+    assert.ok(ngos.body.clinics.every((c) => c.org_category === 'ngo'));
+
+    const orgs = await api('/api/directory/clinics?org_category=legal_service_org');
+    assert.equal(orgs.status, 200);
+    assert.ok(orgs.body.clinics.some((c) => c.name.includes('NALSA')));
+  });
 });
