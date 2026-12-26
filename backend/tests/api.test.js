@@ -468,4 +468,20 @@ describe('AidLink Full-Stack API & SQLite Integration', () => {
     assert.equal(orgs.status, 200);
     assert.ok(orgs.body.clinics.some((c) => c.name.includes('NALSA')));
   });
+
+  it('searches legal aid services by location and service category', async () => {
+    const res = await api(
+      `/api/directory/search?location=${encodeURIComponent('Mumbai')}&category=${encodeURIComponent('Workplace & Wages')}`
+    );
+    assert.equal(res.status, 200);
+    assert.ok(res.body.organizations.some((c) => c.city === 'Mumbai'));
+    assert.ok(res.body.available_locations.includes('Bengaluru'));
+    assert.ok(res.body.service_categories.includes('Housing & Tenancy'));
+
+    const stateRes = await api(
+      `/api/directory/search?location=${encodeURIComponent('Maharashtra')}&category=${encodeURIComponent('Consumer Rights')}`
+    );
+    assert.equal(stateRes.status, 200);
+    assert.ok(stateRes.body.total >= 1);
+  });
 });

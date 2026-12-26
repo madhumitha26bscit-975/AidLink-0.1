@@ -1,9 +1,124 @@
 import { Router } from 'express';
 import { safeJsonParse } from '../db.js';
-import { cleanString } from '../validators.js';
+import { LEGAL_CATEGORIES, cleanString } from '../validators.js';
+
+// Map high-level service categories to clinic service keywords
+const CATEGORY_KEYWORDS = {
+  'Housing & Tenancy': ['housing', 'tenancy', 'rent', 'eviction', 'land', 'coastal', 'deposit'],
+  'Workplace & Wages': ['wage', 'salary', 'labour', 'worker', 'workplace', 'posh', 'migrant'],
+  'Family & Domestic Safety': ['domestic', 'women', 'family', 'child', 'shelter', 'protection', 'posh'],
+  'Consumer Rights': ['consumer', 'refund', 'notice', 'mediation', 'lok adalat'],
+  'Cyber & Online Fraud': ['cyber', 'fraud', 'online', 'triage'],
+  'Arrest, Police & Bail': ['bail', 'jail', 'prison', 'counsel', 'advocate', 'defense'],
+  'RTI & Civic Governance': ['rti', 'pension', 'ration', 'awareness', 'documentation', 'rural'],
+  'Senior Citizens & Disability': ['senior', 'disability', 'elder', 'pension', 'victim'],
+};
 
 export function createDirectoryRouter(db) {
   const router = Router();
+
+  router.get('/search', (req, res) => {
+    const q = cleanString(req.query.q, 100).toLowerCase();
+    const location = cleanString(req.query.location, 100).toLowerCase();
+    const category = cleanString(req.query.category, 80);
+    const orgCategory = cleanString(req.query.org_category, 40);
+    const language = cleanString(req.query.language, 40).toLowerCase();
+
+    const catKeywords =
+      category && category !== 'All'
+        ? CATEGORY_KEYWORDS[category] || [category.toLowerCase()]
+        : [];
+
+    const rawClinics = db.prepare('SELECT * FROM legal_clinics ORDER BY verified DESC, city ASC').all();
+    const organizations = rawClinics
+      .map((r) => ({
+        ...r,
+        services: safeJsonParse(r.services_json, []),
+        languages: safeJsonParse(r.languages_json, []),
+        verified: Boolean(r.verified),
+      }))
+      .filter((c) => {
+        if (orgCategory && orgCategory !== 'all' && orgCategory !== 'All' && c.org_category !== orgCategory) {
+          return false;
+        }
+        if (location) {
+          const locHay = `${c.city} ${c.state} ${c.address}`.toLowerCase();
+          if (!locHay.includes(location)) return false;
+        }
+        if (language && language !== 'all') {
+          if (!c.languages.join(' ').toLowerCase().includes(language)) return false;
+        }
+        if (catKeywords.length > 0) {
+          const svcHay = `${c.name} ${c.type} ${c.services.join(' ')}`.toLowerCase();
+          if (!catKeywords.some((kw) => svcHay.includes(kw))) return false;
+        }
+        if (q) {
+          const textHay = `${c.name} ${c.type} ${c.city} ${c.state} ${c.address} ${c.services.join(' ')}`.toLowerCase();
+          if (!textHay.includes(q)) return false;
+        }
+        return true;
+      });
+
+    const rawLawyers = db.prepare('SELECT * FROM lawyers ORDER BY pro_bono_available DESC, cases_helped DESC').all();
+    const lawyers = rawLawyers
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        bar_id: r.bar_id,
+        specialty: r.specialty,
+        city: r.city,
+        state: r.state,
+        experience_years: r.experience_years,
+        languages: safeJsonParse(r.languages_json, []),
+        bio: r.bio,
+        pro_bono_available: Boolean(r.pro_bono_available),
+        cases_helped: r.cases_helped,
+        verified: Boolean(r.verified),
+      }))
+      .filter((l) => {
+        if (location) {
+          const locHay = `${l.city} ${l.state}`.toLowerCase();
+          if (!locHay.includes(location)) return false;
+        }
+        if (language && language !== 'all') {
+          if (!l.languages.join(' ').toLowerCase().includes(language)) return false;
+        }
+        if (category && category !== 'All') {
+          const matchExact = l.specialty.toLowerCase() === category.toLowerCase();
+          const matchKw = catKeywords.some((kw) => `${l.specialty} ${l.bio}`.toLowerCase().includes(kw));
+          if (!matchExact && !matchKw) return false;
+        }
+        if (q) {
+          const textHay = `${l.name} ${l.specialty} ${l.city} ${l.state} ${l.bio}`.toLowerCase();
+          if (!textHay.includes(q)) return false;
+        }
+        return true;
+      });
+
+    const clinicLocs = db.prepare('SELECT city, state FROM legal_clinics').all();
+    const lawyerLocs = db.prepare('SELECT city, state FROM lawyers').all();
+    const locSet = new Set();
+    for (const r of [...clinicLocs, ...lawyerLocs]) {
+      if (r.city) locSet.add(r.city);
+      if (r.state) locSet.add(r.state);
+    }
+
+    const category_counts = {
+      all: organizations.length,
+      legal_aid_center: organizations.filter((c) => c.org_category === 'legal_aid_center').length,
+      ngo: organizations.filter((c) => c.org_category === 'ngo').length,
+      legal_service_org: organizations.filter((c) => c.org_category === 'legal_service_org').length,
+    };
+
+    res.json({
+      organizations,
+      lawyers,
+      category_counts,
+      total: organizations.length + lawyers.length,
+      available_locations: [...locSet].sort(),
+      service_categories: LEGAL_CATEGORIES,
+    });
+  });
 
   router.get('/clinics', (req, res) => {
     const q = cleanString(req.query.q, 100).toLowerCase();

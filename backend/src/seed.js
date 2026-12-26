@@ -468,10 +468,10 @@ export function seedDirectoryOrganizations(db) {
 export function seedDatabase(db) {
   seedAnnouncementsIfEmpty(db);
   seedAwarenessTopicsIfEmpty(db);
-  seedDirectoryOrganizations(db);
   const existingUsers = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
   const existingGuides = db.prepare('SELECT COUNT(*) AS count FROM rights_guides').get().count;
   if (existingUsers > 0 && existingGuides > 0) {
+    seedDirectoryOrganizations(db);
     return { skipped: true };
   }
 
@@ -1327,6 +1327,9 @@ Sincerely,
     if (firstGuide) {
       db.prepare('INSERT OR IGNORE INTO bookmarks (user_id, guide_id) VALUES (?, ?)').run(ananyaUser.id, firstGuide.id);
     }
+
+    // Ensure all 12 directory organizations are seeded and classified
+    seedDirectoryOrganizations(db);
 
     return { skipped: false };
   });
